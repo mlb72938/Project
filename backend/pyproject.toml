@@ -17,6 +17,7 @@ dependencies = [
     "bcrypt>=4.2",
     "httpx>=0.27",
     "feedparser>=6.0",
+    "scipy>=1.13",
 ]
 
 [dependency-groups]
@@ -38,3 +39,8 @@ ignore = ["B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+# 這兩個檔案含大量中文建議文字，不強制斷行
+"app/services/rating.py" = ["E501"]
+"app/services/optimizer.py" = ["E501"]

@@ -1,0 +1,163 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from app.services import optimizer, rating, risk
+from app.services.analytics import indicators
+
+
+def _close(n=800, mu=0.0004, sigma=0.01, seed=0):
+    rng = np.random.default_rng(seed)
+    idx = pd.bdate_range("2022-01-03", periods=n).date
+    return pd.Series(100 * np.exp(np.cumsum(rng.normal(mu, sigma, n))), index=idx)
+
+
+# ---------------------------------------------------------------- 風險
+def test_horizon_table_respects_available_data():
+    rows = risk.horizon_table(_close(300), None, 0.0)
+    assert [r["horizon"] for r in rows] == ["1M", "3M", "6M", "1Y"]  # 300 天不足 3Y
+    one = rows[-1]
+    assert one["cvar_95"] <= one["var_95"] < 0
+    assert 0 <= one["win_rate"] <= 1
+    assert one["rr"].startswith("RR")
+
+
+def test_beta_and_grade():
+    c = _close()
+    rows = risk.horizon_table(c, c * 2, 0.0)
+    assert rows[0]["beta"] == pytest.approx(1.0) and rows[0]["correlation"] == pytest.approx(1.0)
+    assert risk.risk_grade(0.03)[0] == "RR1" and risk.risk_grade(0.5)[0] == "RR5"
+    assert risk.default_benchmark("2330.TW") == "^TWII"
+    assert risk.default_benchmark("AAPL") == "^GSPC"
+
+
+def test_rolling_series():
+    pts = risk.rolling_series(_close(), _close(seed=1), window=63)
+    assert pts[-1]["vol"] > 0 and pts[-1]["drawdown"] <= 0 and "beta" in pts[-1]
+
+
+# ---------------------------------------------------------------- 評價
+def _ohlcv(close: pd.Series) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "open": close,
+            "high": close * 1.01,
+            "low": close * 0.99,
+            "close": close,
+            "volume": 1000.0,
+        },
+        index=close.index,
+    )
+
+
+def test_rating_uptrend_beats_downtrend():
+    up = indicators(_ohlcv(_close(mu=0.002, sigma=0.008)))
+    down = indicators(_ohlcv(_close(mu=-0.002, sigma=0.008)))
+    r_up = rating.build_rating(up, 0.0, None, [])
+    r_down = rating.build_rating(down, 0.0, None, [])
+    assert r_up["score"] > 60 > 40 > r_down["score"]
+    assert set(r_up["missing"]) == {"估值", "新聞情緒"}  # 缺資料的面向被排除
+    assert sum(f["weight"] for f in r_up["factors"]) == pytest.approx(1.0, abs=1e-2)
+    assert [h["key"] for h in r_up["horizons"]] == ["short", "mid", "long"]
+    plan = r_up["plan"]
+    assert plan["stop_loss"] < plan["close"] and 0 < plan["max_position_pct"] <= 1
+
+
+def test_rating_valuation_and_sentiment():
+    ind = indicators(_ohlcv(_close()))
+    last = float(ind["close"].iloc[-1])
+    cheap = {
+        "targetMeanPrice": last * 1.4,
+        "recommendationMean": 1.6,
+        "trailingPE": 30,
+        "forwardPE": 20,
+    }
+    pricey = {
+        "targetMeanPrice": last * 0.8,
+        "recommendationMean": 3.8,
+        "trailingPE": 20,
+        "forwardPE": 45,
+    }
+    f_cheap = rating.valuation_factor(cheap, last)
+    f_pricey = rating.valuation_factor(pricey, last)
+    assert f_cheap.score > 70 > 30 > f_pricey.score
+    assert (
+        rating.sentiment_factor([0.5, 0.6, 0.4]).score
+        > rating.sentiment_factor([-0.5, -0.6, -0.4]).score
+    )
+    assert rating.sentiment_factor([0.5]).score is None
+
+
+# ---------------------------------------------------------------- 最佳化
+def _universe():
+    return {
+        "LOWVOL": _close(mu=0.0002, sigma=0.004, seed=1),
+        "MID": _close(mu=0.0005, sigma=0.010, seed=2),
+        "HIGH": _close(mu=0.0009, sigma=0.020, seed=3),
+    }
+
+
+def test_optimizer_properties():
+    res = optimizer.optimize(_universe(), {"HIGH": 0.8, "MID": 0.2}, rf=0.0, max_weight=1.0)
+    ports = {p["key"]: p for p in res["portfolios"]}
+    for p in ports.values():
+        assert sum(p["weights"].values()) == pytest.approx(1.0, abs=1e-3)
+        assert all(w >= -1e-9 for w in p["weights"].values())
+    # 最小變異的波動最低；最大夏普的夏普最高
+    assert ports["min_variance"]["vol"] <= min(p["vol"] for p in ports.values()) + 1e-6
+    assert ports["max_sharpe"]["sharpe"] >= max(p["sharpe"] for p in ports.values()) - 1e-4
+    # 風險平價：各資產風險貢獻接近相等
+    rc = list(ports["risk_parity"]["risk_contrib"].values())
+    assert max(rc) - min(rc) < 0.02
+    # 前緣單調：報酬增加時波動不減
+    vols = [p["vol"] for p in res["frontier"]]
+    assert all(b >= a - 1e-6 for a, b in zip(vols, vols[1:], strict=False))
+    assert "current" in ports and len(res["cloud"]) == 1500
+
+
+def test_optimizer_max_weight_and_advice():
+    res = optimizer.optimize(_universe(), {"HIGH": 1.0}, rf=0.0, max_weight=0.5)
+    for p in res["portfolios"]:
+        if p["key"] != "current":
+            assert max(p["weights"].values()) <= 0.5 + 1e-6
+    tips = optimizer.portfolio_advice(res, 10000)
+    assert any("集中度" in t for t in tips)
+
+
+def test_optimizer_errors():
+    with pytest.raises(optimizer.OptimizationError):
+        optimizer.optimize({"A": _close()}, None, 0.0)
+    with pytest.raises(optimizer.OptimizationError):
+        optimizer.optimize({"A": _close(30), "B": _close(30, seed=2)}, None, 0.0)
+
+
+# ---------------------------------------------------------------- API
+def test_api_risk_rating_optimize(client):
+    client.post("/api/assets", json={"symbol": "AAPL"})
+    r = client.get("/api/analysis/AAPL/risk").json()
+    assert r["benchmark"] == "^GSPC"
+    assert [h["horizon"] for h in r["horizons"]] == ["1M", "3M", "6M", "1Y", "3Y", "5Y"]
+    assert r["rr"] and r["rolling"][-1]["beta"] is not None
+
+    rt = client.get("/api/analysis/AAPL/rating").json()
+    assert 0 <= rt["score"] <= 100 and rt["rating"]
+    assert {f["key"] for f in rt["factors"]} == {
+        "trend",
+        "momentum",
+        "risk",
+        "valuation",
+        "sentiment",
+    }
+
+    assert client.post("/api/portfolio/optimize", json={}).status_code == 422  # 無持倉
+    for sym, q in (("AAPL", 10), ("MSFT", 5), ("TLT", 20)):
+        client.post("/api/portfolio/holdings", json={"symbol": sym, "quantity": q, "avg_cost": 100})
+    o = client.post("/api/portfolio/optimize", json={"period": "3y", "max_weight": 0.6})
+    assert o.status_code == 200, o.text
+    body = o.json()
+    assert set(body["symbols"]) == {"AAPL", "MSFT", "TLT"}
+    assert body["portfolios"][0]["key"] == "current" and body["advice"]
+    assert body["total_value"] > 0 and len(body["backtest"]) > 100
+    # 也可以指定任意商品（不必持有）
+    o2 = client.post("/api/portfolio/optimize", json={"symbols": ["SPY", "GLD"], "period": "1y"})
+    assert o2.status_code == 200 and "current" not in {p["key"] for p in o2.json()["portfolios"]}

@@ -131,6 +131,10 @@ def _yfinance_expectations(symbol: str) -> dict:
     t = yf.Ticker(symbol)
     info = t.info or {}
     data = {k: info[k] for k in EXPECTATION_KEYS if info.get(k) is not None}
+    for k in ("trailingPE", "forwardPE", "pegRatio"):  # 虧損或異常值（如 ETF 的 -4011）不顯示
+        v = data.get(k)
+        if isinstance(v, (int, float)) and not 0 < v < 1000:
+            data.pop(k)
     try:  # 財報日與 EPS / 營收預估
         cal = t.calendar or {}
         for src, dst in [
@@ -148,9 +152,7 @@ def _yfinance_expectations(symbol: str) -> dict:
             data[dst] = v if isinstance(v, (int, float, list, str)) else str(v)
     except Exception:  # noqa: BLE001
         pass
-    if not data:
-        raise ValueError(f"查無 {symbol} 的分析師資料")
-    return data
+    return data  # 可能為空：ETF、加密貨幣通常沒有分析師資料
 
 
 def fetch_expectations(db: Session, symbol: str, max_age_hours: int = 6) -> AnalystSnapshot:
@@ -168,6 +170,7 @@ def fetch_expectations(db: Session, symbol: str, max_age_hours: int = 6) -> Anal
         data = _demo_expectations(symbol)
     else:
         try:
+            # 「查無資料」回傳空 dict（不用模擬資料填補）；只有連線失敗才退回 demo
             data, source = _yfinance_expectations(symbol), "yfinance"
         except Exception as exc:
             if not settings.fallback_to_demo:

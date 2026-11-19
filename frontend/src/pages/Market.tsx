@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type CrawlRun, type MarketIndicator, type MarketOverview, type News, num, pct, tone } from "../api";
 import NewsList from "../components/NewsList";
+import { SkeletonBlock } from "../components/motion";
 import Sparkline from "../components/Sparkline";
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -107,14 +108,15 @@ export default function Market() {
       {msg && <p className="info">{msg}</p>}
       {error && <p className="error">{error}</p>}
 
+      {!ov && !error && <SkeletonBlock height={260} />}
       {ov && ov.highlights.length > 0 && (
-        <ul className="signals">{ov.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
+        <ul className="signals stagger">{ov.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
       )}
       {ov && ov.indicators.length === 0 && (
         <p className="muted">爬蟲尚未執行過。按「立即更新」，或等待 crawler 服務自動排程。</p>
       )}
 
-      <div className="grid2">
+      <div className="grid2 stagger">
         {Object.keys(CATEGORY_LABEL)
           .filter((c) => grouped[c]?.length)
           .map((c) => (

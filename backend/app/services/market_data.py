@@ -11,7 +11,7 @@ from app.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-PERIOD_DAYS = {"3mo": 63, "6mo": 126, "1y": 252, "2y": 504, "5y": 1260}
+PERIOD_DAYS = {"3mo": 63, "6mo": 126, "1y": 252, "2y": 504, "3y": 756, "5y": 1260}
 
 
 class MarketDataError(Exception):

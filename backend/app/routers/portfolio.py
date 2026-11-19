@@ -5,9 +5,16 @@ from sqlalchemy.orm import Session, selectinload
 from app.config import get_settings
 from app.database import get_db
 from app.models import Holding, User
-from app.schemas import HoldingCreate, HoldingOut, HoldingUpdate, PortfolioSummary
+from app.schemas import (
+    HoldingCreate,
+    HoldingOut,
+    HoldingUpdate,
+    OptimizeIn,
+    OptimizeOut,
+    PortfolioSummary,
+)
 from app.security import get_current_user
-from app.services import analytics, prices
+from app.services import analytics, optimizer, prices
 from app.services.market_data import MarketDataError
 
 router = APIRouter(prefix="/api/portfolio", tags=["portfolio"])
@@ -114,3 +121,49 @@ def delete_holding(
 ):
     db.delete(_own_holding(db, user, holding_id))
     db.commit()
+
+
+@router.post("/optimize", response_model=OptimizeOut)
+def optimize(
+    payload: OptimizeIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    """效率前緣與資產配置比較（symbols 留空 = 使用目前持倉）。"""
+    holdings = db.scalars(
+        select(Holding).where(Holding.user_id == user.id).options(selectinload(Holding.asset))
+    ).all()
+    values: dict[str, float] = {}
+    for h in holdings:
+        last = prices.last_change(db, h.asset)[0]
+        if last is not None:
+            values[h.asset.symbol] = values.get(h.asset.symbol, 0) + h.quantity * last
+
+    symbols = list(dict.fromkeys(prices.normalize_symbol(s) for s in payload.symbols)) or list(
+        values
+    )
+    if len(symbols) < 2:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, "請選擇至少 2 檔商品，或先建立 2 檔以上的持倉"
+        )
+    closes = {}
+    for sym in symbols:
+        try:
+            asset = prices.ensure_asset(db, sym)
+        except MarketDataError as exc:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"{sym}：{exc}") from exc
+        closes[sym] = prices.load_close(db, asset, payload.period)
+
+    in_scope = {s: v for s, v in values.items() if s in closes}
+    total = sum(in_scope.values())
+    current = {s: v / total for s, v in in_scope.items()} if total else None
+    rf = get_settings().risk_free_rate
+    try:
+        result = optimizer.optimize(closes, current, rf, payload.max_weight)
+    except optimizer.OptimizationError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return OptimizeOut(
+        **result,
+        period=payload.period,
+        risk_free=rf,
+        total_value=total or None,
+        advice=optimizer.portfolio_advice(result, total or None),
+    )

@@ -68,7 +68,7 @@ export default function Watchlist() {
               <th className="r">漲跌</th><th>資料來源</th><th></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="stagger-rows">
             {assets.length === 0 && (
               <tr><td colSpan={7} className="muted">尚無商品，請先加入代號。</td></tr>
             )}

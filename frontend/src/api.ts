@@ -195,7 +195,23 @@ export const tokenStore = {
   },
 };
 
+// 進行中的請求數，用來顯示頂端載入進度條
+let pending = 0;
+const setPending = (delta: number) => {
+  pending = Math.max(0, pending + delta);
+  window.dispatchEvent(new CustomEvent("api:pending", { detail: pending }));
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  setPending(1);
+  try {
+    return await doRequest<T>(path, init);
+  } finally {
+    setPending(-1);
+  }
+}
+
+async function doRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const token = tokenStore.get();
   const res = await fetch(path, {
     ...init,
@@ -227,6 +243,98 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+export interface HorizonRisk {
+  horizon: string;
+  label: string;
+  days: number;
+  total_return: number;
+  annualized_return: number | null;
+  volatility: number;
+  downside_volatility: number;
+  sharpe: number | null;
+  sortino: number | null;
+  max_drawdown: number;
+  calmar: number | null;
+  var_95: number;
+  cvar_95: number;
+  beta: number | null;
+  correlation: number | null;
+  win_rate: number | null;
+  best_day: number | null;
+  worst_day: number | null;
+  rr: string;
+  risk_level: string;
+}
+
+export interface RiskResult {
+  symbol: string;
+  benchmark: string | null;
+  window: number;
+  rr: string | null;
+  risk_level: string | null;
+  horizons: HorizonRisk[];
+  rolling: Array<{ date: string; close: number | null; vol: number | null; sharpe: number | null; drawdown: number | null; beta?: number | null }>;
+}
+
+export interface RatingResult {
+  symbol: string;
+  score: number;
+  rating: string;
+  rating_code: "strong_bull" | "bull" | "neutral" | "bear" | "strong_bear";
+  factors: Array<{ key: string; name: string; score: number | null; weight: number; comment: string; details: string[] }>;
+  horizons: Array<{ key: string; label: string; score: number; rating: string; advice: string }>;
+  strengths: string[];
+  risks: string[];
+  missing: string[];
+  plan: {
+    close: number;
+    support_20d: number;
+    resistance_20d: number;
+    support_60d: number;
+    resistance_60d: number;
+    atr: number | null;
+    atr_pct: number | null;
+    stop_loss: number | null;
+    stop_loss_pct: number | null;
+    max_position_pct: number | null;
+    target_price: number | null;
+  };
+  disclaimer: string;
+}
+
+export interface FrontierPoint {
+  ret: number;
+  vol: number;
+  sharpe?: number | null;
+}
+
+export interface StrategyPortfolio extends FrontierPoint {
+  key: string;
+  name: string;
+  weights: Record<string, number>;
+  risk_contrib: Record<string, number>;
+  total_return: number;
+  max_drawdown: number;
+}
+
+export interface OptimizeResult {
+  symbols: string[];
+  period: string;
+  observations: number;
+  start: string;
+  end: string;
+  max_weight: number;
+  risk_free: number;
+  total_value: number | null;
+  assets: Array<FrontierPoint & { symbol: string }>;
+  frontier: FrontierPoint[];
+  cloud: FrontierPoint[];
+  portfolios: StrategyPortfolio[];
+  backtest: Array<Record<string, number | string>>;
+  correlation: Record<string, Record<string, number>>;
+  advice: string[];
+}
+
 const qs = (params: Record<string, string | number | undefined>) => {
   const p = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => v !== undefined && v !== "" && p.set(k, String(v)));
@@ -249,6 +357,10 @@ export const api = {
     request<Expectations>(`/api/market/expectations/${encodeURIComponent(symbol)}`),
   crawl: (symbol?: string) => request<{ status: string }>(`/api/market/crawl${qs({ symbol })}`, { method: "POST" }),
   crawlRuns: () => request<CrawlRun[]>("/api/market/crawl-runs"),
+  risk: (symbol: string) => request<RiskResult>(`/api/analysis/${encodeURIComponent(symbol)}/risk`),
+  rating: (symbol: string) => request<RatingResult>(`/api/analysis/${encodeURIComponent(symbol)}/rating`),
+  optimize: (symbols: string[], period: string, max_weight: number) =>
+    request<OptimizeResult>("/api/portfolio/optimize", json("POST", { symbols, period, max_weight })),
   listAssets: () => request<Asset[]>("/api/assets"),
   addAsset: (symbol: string, asset_type: string) =>
     request<Asset>("/api/assets", json("POST", { symbol, asset_type })),

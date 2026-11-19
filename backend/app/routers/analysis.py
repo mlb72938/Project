@@ -1,13 +1,21 @@
+import logging
+from datetime import UTC, datetime, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.crawler import market
 from app.database import get_db
+from app.models import NewsArticle
 from app.routers.assets import get_asset_or_404
-from app.schemas import AnalysisOut, CompareIn, CompareOut, Period
+from app.schemas import AnalysisOut, CompareIn, CompareOut, Period, RatingOut, RiskOut
 from app.security import get_current_user
-from app.services import analytics, prices
-from app.services.market_data import PERIOD_DAYS
+from app.services import analytics, prices, rating, risk
+from app.services.market_data import PERIOD_DAYS, MarketDataError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/analysis", tags=["analysis"], dependencies=[Depends(get_current_user)]
@@ -57,3 +65,72 @@ def compare(payload: CompareIn, db: Session = Depends(get_db)):
         correlation=corr,
         metrics=metrics,
     )
+
+
+def _benchmark_close(db: Session, symbol: str, benchmark: str | None):
+    bench = (benchmark or risk.default_benchmark(symbol)).upper()
+    if bench == symbol.upper():
+        return None, None
+    try:
+        asset = prices.ensure_asset(db, bench, asset_type="index")
+        return bench, prices.load_prices(db, asset, None)["close"]
+    except MarketDataError as exc:
+        logger.warning("基準 %s 取得失敗：%s", bench, exc)
+        return None, None
+
+
+@router.get("/{symbol}/risk", response_model=RiskOut)
+def risk_by_horizon(
+    symbol: str,
+    benchmark: str | None = Query(default=None, description="預設：台股用 ^TWII，其他用 ^GSPC"),
+    window: int = Query(default=63, ge=20, le=252, description="滾動視窗（交易日）"),
+    db: Session = Depends(get_db),
+):
+    """依 1M / 3M / 6M / 1Y / 3Y / 5Y 計算風險係數，並提供滾動波動、夏普、Beta、回撤。"""
+    asset = get_asset_or_404(db, symbol)
+    close = prices.load_prices(db, asset, None)["close"]
+    if len(close) < 30:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "資料不足，無法計算風險")
+    bench_sym, bench = _benchmark_close(db, asset.symbol, benchmark)
+    rf = get_settings().risk_free_rate
+    table = risk.horizon_table(close, bench, rf)
+    one_year = next((r for r in table if r["horizon"] == "1Y"), table[-1] if table else None)
+    return RiskOut(
+        symbol=asset.symbol,
+        benchmark=bench_sym,
+        window=window,
+        rr=one_year["rr"] if one_year else None,
+        risk_level=one_year["risk_level"] if one_year else None,
+        horizons=table,
+        rolling=risk.rolling_series(close, bench, window),
+    )
+
+
+@router.get("/{symbol}/rating", response_model=RatingOut)
+def overall_rating(symbol: str, db: Session = Depends(get_db)):
+    """綜合評價：趨勢、動能、風險、估值、新聞情緒加權評分，並依投資期間給建議。"""
+    asset = get_asset_or_404(db, symbol)
+    full = prices.load_prices(db, asset, None)
+    if len(full) < 60:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "資料不足（至少需 60 個交易日）")
+    ind = analytics.indicators(full)
+
+    exp = None
+    if asset.asset_type in ("stock", "other"):
+        try:
+            exp = market.fetch_expectations(db, asset.symbol).data or None
+        except Exception as exc:  # 估值資料取不到時排除此面向
+            logger.warning("分析師資料 %s 取得失敗：%s", asset.symbol, exc)
+
+    since = datetime.now(UTC) - timedelta(days=14)
+    news_scores = list(
+        db.scalars(
+            select(NewsArticle.sentiment).where(
+                NewsArticle.category == "symbol",
+                NewsArticle.tag == asset.symbol,
+                or_(NewsArticle.published_at >= since, NewsArticle.published_at.is_(None)),
+            )
+        )
+    )
+    result = rating.build_rating(ind, get_settings().risk_free_rate, exp, news_scores)
+    return RatingOut(symbol=asset.symbol, **result)

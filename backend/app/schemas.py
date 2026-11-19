@@ -246,3 +246,138 @@ class CrawlRunOut(BaseModel):
     error: str
     started_at: datetime
     finished_at: datetime | None
+
+
+# ---------- 多期間風險 ----------
+class HorizonRisk(BaseModel):
+    horizon: str
+    label: str
+    days: int
+    total_return: float
+    annualized_return: float | None
+    volatility: float
+    downside_volatility: float
+    sharpe: float | None
+    sortino: float | None
+    max_drawdown: float
+    calmar: float | None
+    var_95: float
+    cvar_95: float
+    beta: float | None
+    correlation: float | None
+    win_rate: float | None
+    best_day: float | None
+    worst_day: float | None
+    rr: str
+    risk_level: str
+
+
+class RollingPoint(BaseModel):
+    date: date
+    close: float | None
+    vol: float | None
+    sharpe: float | None
+    drawdown: float | None
+    beta: float | None = None
+
+
+class RiskOut(BaseModel):
+    symbol: str
+    benchmark: str | None
+    window: int
+    rr: str | None
+    risk_level: str | None
+    horizons: list[HorizonRisk]
+    rolling: list[RollingPoint]
+
+
+# ---------- 綜合評價 ----------
+class RatingFactor(BaseModel):
+    key: str
+    name: str
+    score: float | None
+    weight: float
+    comment: str
+    details: list[str]
+
+
+class HorizonAdvice(BaseModel):
+    key: str
+    label: str
+    score: float
+    rating: str
+    advice: str
+
+
+class TradePlan(BaseModel):
+    close: float
+    support_20d: float
+    resistance_20d: float
+    support_60d: float
+    resistance_60d: float
+    atr: float | None
+    atr_pct: float | None
+    stop_loss: float | None
+    stop_loss_pct: float | None
+    max_position_pct: float | None
+    target_price: float | None
+
+
+class RatingOut(BaseModel):
+    symbol: str
+    score: float
+    rating: str
+    rating_code: str
+    factors: list[RatingFactor]
+    horizons: list[HorizonAdvice]
+    strengths: list[str]
+    risks: list[str]
+    missing: list[str]
+    plan: TradePlan
+    disclaimer: str = "本評價由量化規則自動產生，僅供學習參考，不構成任何投資建議。"
+
+
+# ---------- 效率前緣 / 資產配置 ----------
+class OptimizeIn(BaseModel):
+    symbols: list[str] = Field(
+        default_factory=list, max_length=15, description="留空則使用目前持倉"
+    )
+    period: Literal["1y", "2y", "3y", "5y"] = "3y"
+    max_weight: float = Field(default=1.0, ge=0.05, le=1.0, description="單一資產權重上限")
+
+
+class FrontierPoint(BaseModel):
+    ret: float
+    vol: float
+    sharpe: float | None = None
+
+
+class AssetPoint(FrontierPoint):
+    symbol: str
+
+
+class PortfolioPoint(FrontierPoint):
+    key: str
+    name: str
+    weights: dict[str, float]
+    risk_contrib: dict[str, float]
+    total_return: float
+    max_drawdown: float
+
+
+class OptimizeOut(BaseModel):
+    symbols: list[str]
+    period: str
+    observations: int
+    start: date
+    end: date
+    max_weight: float
+    risk_free: float
+    total_value: float | None
+    assets: list[AssetPoint]
+    frontier: list[FrontierPoint]
+    cloud: list[FrontierPoint]
+    portfolios: list[PortfolioPoint]
+    backtest: list[dict]
+    correlation: dict[str, dict[str, float]]
+    advice: list[str]

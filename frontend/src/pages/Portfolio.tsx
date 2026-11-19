@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import { Link } from "react-router-dom";
 import { api, type PortfolioSummary, num, pct, tone } from "../api";
+import { AnimatedNumber, SkeletonCards } from "../components/motion";
 
 const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)", "var(--c7)", "var(--c8)"];
 
@@ -48,7 +50,11 @@ export default function Portfolio() {
 
   return (
     <section>
-      <h1>投資組合</h1>
+      <div className="title-row">
+        <h1>投資組合</h1>
+        <div className="spacer" />
+        <Link className="btn-link" to="/allocation">效率前緣 / 最佳配置 →</Link>
+      </div>
       <form className="toolbar" onSubmit={onAdd}>
         <input placeholder="代號" value={form.symbol} required onChange={(e) => setForm({ ...form, symbol: e.target.value })} />
         <input type="number" step="any" min="0" placeholder="數量" required value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
@@ -57,15 +63,23 @@ export default function Portfolio() {
         <button disabled={busy}>{busy ? "處理中…" : "新增持倉"}</button>
       </form>
       {error && <p className="error">{error}</p>}
+      {!data && !error && <SkeletonCards count={6} />}
       {data && (
         <>
-          <div className="cards">
-            <div className="card"><div className="card-label">總成本</div><div className="card-value">{num(data.total_cost)}</div></div>
-            <div className="card"><div className="card-label">總市值</div><div className="card-value">{num(data.total_value)}</div></div>
-            <div className="card"><div className="card-label">未實現損益</div><div className={`card-value ${tone(data.unrealized_pnl)}`}>{num(data.unrealized_pnl)}</div></div>
-            <div className="card"><div className="card-label">報酬率</div><div className={`card-value ${tone(data.unrealized_pnl_pct)}`}>{pct(data.unrealized_pnl_pct)}</div></div>
-            <div className="card"><div className="card-label">組合年化波動</div><div className="card-value">{pct(data.annualized_volatility)}</div></div>
-            <div className="card"><div className="card-label">組合夏普值</div><div className="card-value">{num(data.sharpe_ratio)}</div></div>
+          <div className="cards stagger">
+            {([
+              ["總成本", data.total_cost, (v: number) => num(v), ""],
+              ["總市值", data.total_value, (v: number) => num(v), ""],
+              ["未實現損益", data.unrealized_pnl, (v: number) => num(v), tone(data.unrealized_pnl)],
+              ["報酬率", data.unrealized_pnl_pct, (v: number) => pct(v), tone(data.unrealized_pnl_pct)],
+              ["組合年化波動", data.annualized_volatility, (v: number) => pct(v), ""],
+              ["組合夏普值", data.sharpe_ratio, (v: number) => num(v), ""],
+            ] as Array<[string, number | null, (v: number) => string, string]>).map(([label, v, fmt, cls]) => (
+              <div className="card" key={label}>
+                <div className="card-label">{label}</div>
+                <div className={`card-value ${cls}`}><AnimatedNumber value={v} format={fmt} /></div>
+              </div>
+            ))}
           </div>
           <div className="grid2 wide-left">
             <div className="table-wrap">

@@ -54,7 +54,7 @@ export default function Compare() {
       {assets.length < 2 && <p className="muted">請先在觀察清單加入至少兩個商品。</p>}
       {error && <p className="error">{error}</p>}
       {data && (
-        <>
+        <div className="fade-in" key={data.symbols.join() + data.period}>
           <h2>累積績效（起點 = 100）</h2>
           <div className="chart">
             <ResponsiveContainer width="100%" height={360}>
@@ -117,7 +117,7 @@ export default function Compare() {
               </div>
             </div>
           </div>
-        </>
+        </div>
       )}
     </section>
   );
