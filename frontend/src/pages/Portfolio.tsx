@@ -1,0 +1,108 @@
+import { FormEvent, useEffect, useState } from "react";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import { api, type PortfolioSummary, num, pct, tone } from "../api";
+
+const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)", "var(--c7)", "var(--c8)"];
+
+export default function Portfolio() {
+  const [data, setData] = useState<PortfolioSummary | null>(null);
+  const [form, setForm] = useState({ symbol: "", quantity: "", avg_cost: "", note: "" });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = () => api.portfolio().then(setData).catch((e) => setError(e.message));
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function run(fn: () => Promise<unknown>) {
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+      await load();
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const onAdd = async (e: FormEvent) => {
+    e.preventDefault();
+    const ok = await run(() =>
+      api.addHolding(form.symbol.trim(), Number(form.quantity), Number(form.avg_cost), form.note),
+    );
+    if (ok) setForm({ symbol: "", quantity: "", avg_cost: "", note: "" });
+  };
+
+  // 同一商品的多筆持倉合併顯示在圓餅圖
+  const pie = Object.entries(
+    (data?.holdings ?? []).reduce<Record<string, number>>((acc, h) => {
+      if (h.market_value) acc[h.symbol] = (acc[h.symbol] ?? 0) + h.market_value;
+      return acc;
+    }, {}),
+  ).map(([name, value]) => ({ name, value }));
+
+  return (
+    <section>
+      <h1>投資組合</h1>
+      <form className="toolbar" onSubmit={onAdd}>
+        <input placeholder="代號" value={form.symbol} required onChange={(e) => setForm({ ...form, symbol: e.target.value })} />
+        <input type="number" step="any" min="0" placeholder="數量" required value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+        <input type="number" step="any" min="0" placeholder="平均成本" required value={form.avg_cost} onChange={(e) => setForm({ ...form, avg_cost: e.target.value })} />
+        <input placeholder="備註（選填）" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+        <button disabled={busy}>{busy ? "處理中…" : "新增持倉"}</button>
+      </form>
+      {error && <p className="error">{error}</p>}
+      {data && (
+        <>
+          <div className="cards">
+            <div className="card"><div className="card-label">總成本</div><div className="card-value">{num(data.total_cost)}</div></div>
+            <div className="card"><div className="card-label">總市值</div><div className="card-value">{num(data.total_value)}</div></div>
+            <div className="card"><div className="card-label">未實現損益</div><div className={`card-value ${tone(data.unrealized_pnl)}`}>{num(data.unrealized_pnl)}</div></div>
+            <div className="card"><div className="card-label">報酬率</div><div className={`card-value ${tone(data.unrealized_pnl_pct)}`}>{pct(data.unrealized_pnl_pct)}</div></div>
+            <div className="card"><div className="card-label">組合年化波動</div><div className="card-value">{pct(data.annualized_volatility)}</div></div>
+            <div className="card"><div className="card-label">組合夏普值</div><div className="card-value">{num(data.sharpe_ratio)}</div></div>
+          </div>
+          <div className="grid2 wide-left">
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>代號</th><th className="r">數量</th><th className="r">成本</th><th className="r">現價</th><th className="r">市值</th><th className="r">損益</th><th className="r">權重</th><th></th></tr>
+                </thead>
+                <tbody>
+                  {data.holdings.length === 0 && <tr><td colSpan={8} className="muted">尚無持倉。</td></tr>}
+                  {data.holdings.map((h) => (
+                    <tr key={h.id}>
+                      <td title={h.note}>{h.symbol}</td>
+                      <td className="r">{num(h.quantity, 4)}</td>
+                      <td className="r">{num(h.avg_cost)}</td>
+                      <td className="r">{num(h.last_price)}</td>
+                      <td className="r">{num(h.market_value)}</td>
+                      <td className={`r ${tone(h.unrealized_pnl)}`}>{num(h.unrealized_pnl)}<br /><small>{pct(h.unrealized_pnl_pct)}</small></td>
+                      <td className="r">{pct(h.weight, 1)}</td>
+                      <td><button className="ghost danger" disabled={busy} onClick={() => run(() => api.deleteHolding(h.id))}>刪除</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="chart">
+              <ResponsiveContainer width="100%" height={300}>
+                <PieChart>
+                  <Pie data={pie} dataKey="value" nameKey="name" innerRadius={60} outerRadius={110} label={(e) => e.name}>
+                    {pie.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                  </Pie>
+                  <Tooltip formatter={(v) => num(Number(v))} contentStyle={{ background: "var(--panel)", border: "1px solid var(--border)" }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

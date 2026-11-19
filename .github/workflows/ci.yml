@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (lint + test on PostgreSQL)
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: finapp
+          POSTGRES_PASSWORD: finapp
+          POSTGRES_DB: finapp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U finapp"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql+psycopg://finapp:finapp@localhost:5432/finapp_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "0.5.11"
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync
+      - name: Ruff lint
+        run: uv run ruff check .
+      - name: Ruff format check
+        run: uv run ruff format --check .
+      - name: Pytest
+        run: uv run pytest -q
+
+  frontend:
+    name: Frontend (type-check + build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: npm run build
+
+  compose-smoke:
+    name: Docker Compose smoke test
+    runs-on: ubuntu-24.04
+    needs: [backend, frontend]
+    env:
+      MARKET_DATA_PROVIDER: demo
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build & start stack
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Health check through nginx
+        run: curl -fsS http://localhost:8080/api/health
+      - name: Add asset & analyze
+        run: |
+          curl -fsS -X POST http://localhost:8080/api/assets \
+            -H 'Content-Type: application/json' -d '{"symbol":"SPY","asset_type":"etf"}'
+          curl -fsS "http://localhost:8080/api/analysis/SPY?period=6mo" > /dev/null
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
