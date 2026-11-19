@@ -5,9 +5,13 @@ from app.config import get_settings
 from app.database import get_db
 from app.routers.assets import get_asset_or_404
 from app.schemas import AnalysisOut, CompareIn, CompareOut, Period
+from app.security import get_current_user
 from app.services import analytics, prices
+from app.services.market_data import PERIOD_DAYS
 
-router = APIRouter(prefix="/api/analysis", tags=["analysis"])
+router = APIRouter(
+    prefix="/api/analysis", tags=["analysis"], dependencies=[Depends(get_current_user)]
+)
 
 
 @router.get("/{symbol}", response_model=AnalysisOut)
@@ -18,13 +22,15 @@ def analyze(
     db: Session = Depends(get_db),
 ):
     asset = get_asset_or_404(db, symbol)
-    close = prices.load_close(db, asset, period)
-    if len(close) < 2:
+    # 以完整歷史計算指標（避免長天期均線前段空白），再截取所需區間
+    full = prices.load_prices(db, asset, None)
+    if len(full) < 2:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "資料不足，無法分析")
+    ind = analytics.indicators(full).tail(PERIOD_DAYS[period])
+    close = ind["close"]
     bench_close = None
     if benchmark:
         bench_close = prices.load_close(db, get_asset_or_404(db, benchmark), period)
-    ind = analytics.indicators(close)
     return AnalysisOut(
         symbol=asset.symbol,
         period=period,

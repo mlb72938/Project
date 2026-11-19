@@ -26,11 +26,29 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-finapp}:${POSTGRES_PASSWORD:-finapp}@db:5432/${POSTGRES_DB:-finapp}
       MARKET_DATA_PROVIDER: ${MARKET_DATA_PROVIDER:-yfinance}
       FALLBACK_TO_DEMO: ${FALLBACK_TO_DEMO:-true}
+      SECRET_KEY: ${SECRET_KEY:-dev-only-change-me}
+      CRAWL_INTERVAL_MINUTES: ${CRAWL_INTERVAL_MINUTES:-30}
     depends_on:
       db:
         condition: service_healthy
     ports:
       - "8000:8000"
+
+  # 爬蟲排程：與 backend 共用映像，定時抓新聞、市場概況
+  crawler:
+    image: ${REGISTRY:-ghcr.io/mlb72938}/fin-analyzer-backend:${TAG:-latest}
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-finapp}:${POSTGRES_PASSWORD:-finapp}@db:5432/${POSTGRES_DB:-finapp}
+      MARKET_DATA_PROVIDER: ${MARKET_DATA_PROVIDER:-yfinance}
+      FALLBACK_TO_DEMO: ${FALLBACK_TO_DEMO:-true}
+      CRAWL_INTERVAL_MINUTES: ${CRAWL_INTERVAL_MINUTES:-30}
+    healthcheck:
+      disable: true
+    depends_on:
+      backend:
+        condition: service_healthy   # 等 backend 完成資料庫遷移
 
   frontend:
     image: ${REGISTRY:-ghcr.io/mlb72938}/fin-analyzer-frontend:${TAG:-latest}

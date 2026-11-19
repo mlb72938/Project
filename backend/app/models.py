@@ -1,12 +1,16 @@
 from datetime import date, datetime
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
+    Boolean,
     Date,
     DateTime,
     Float,
     ForeignKey,
+    Integer,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -15,8 +19,27 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    email: Mapped[str] = mapped_column(String(200), default="")
+    password_hash: Mapped[str] = mapped_column(String(200))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    watchlist: Mapped[list["WatchlistItem"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    holdings: Mapped[list["Holding"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+
 class Asset(Base):
-    """追蹤的金融商品（股票、ETF、加密貨幣、基金…）"""
+    """金融商品目錄（所有使用者共用，行情快取也掛在這裡）"""
 
     __tablename__ = "assets"
 
@@ -35,6 +58,24 @@ class Asset(Base):
     holdings: Mapped[list["Holding"]] = relationship(
         back_populates="asset", cascade="all, delete-orphan"
     )
+    watchers: Mapped[list["WatchlistItem"]] = relationship(
+        back_populates="asset", cascade="all, delete-orphan"
+    )
+
+
+class WatchlistItem(Base):
+    """使用者的觀察清單"""
+
+    __tablename__ = "watchlist_items"
+    __table_args__ = (UniqueConstraint("user_id", "asset_id", name="uq_watch_user_asset"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    user: Mapped[User] = relationship(back_populates="watchlist")
+    asset: Mapped[Asset] = relationship(back_populates="watchers")
 
 
 class PriceBar(Base):
@@ -61,10 +102,99 @@ class Holding(Base):
     __tablename__ = "holdings"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"), index=True)
     quantity: Mapped[float] = mapped_column(Float)
     avg_cost: Mapped[float] = mapped_column(Float)
     note: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
+    user: Mapped[User] = relationship(back_populates="holdings")
     asset: Mapped[Asset] = relationship(back_populates="holdings")
+
+
+class AuditLog(Base):
+    """記錄每一筆 API 輸入（敏感欄位已遮蔽）"""
+
+    __tablename__ = "audit_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    username: Mapped[str] = mapped_column(String(50), default="")
+    method: Mapped[str] = mapped_column(String(10))
+    path: Mapped[str] = mapped_column(String(300))
+    query: Mapped[str] = mapped_column(String(1000), default="")
+    body: Mapped[dict | list | str | None] = mapped_column(JSON, nullable=True)
+    status_code: Mapped[int] = mapped_column(Integer)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(300), default="")
+    duration_ms: Mapped[float] = mapped_column(Float, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+
+class NewsArticle(Base):
+    """爬蟲抓到的新聞"""
+
+    __tablename__ = "news_articles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    url: Mapped[str] = mapped_column(String(1000), unique=True)
+    title: Mapped[str] = mapped_column(String(500))
+    source: Mapped[str] = mapped_column(String(200), default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str] = mapped_column(String(20), index=True)  # market / industry / symbol
+    tag: Mapped[str] = mapped_column(String(50), default="", index=True)
+    sentiment: Mapped[float] = mapped_column(Float, default=0)
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MarketIndicator(Base):
+    """市場概況：指數、利率、原物料、匯率、產業 ETF 的最新表現"""
+
+    __tablename__ = "market_indicators"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(20), unique=True)
+    name: Mapped[str] = mapped_column(String(100))
+    category: Mapped[str] = mapped_column(String(20), index=True)
+    last: Mapped[float] = mapped_column(Float)
+    change_1d: Mapped[float | None] = mapped_column(Float, nullable=True)
+    change_1w: Mapped[float | None] = mapped_column(Float, nullable=True)
+    change_1m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    change_3m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    change_ytd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    spark: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    data_source: Mapped[str] = mapped_column(String(20), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AnalystSnapshot(Base):
+    """分析師預期（目標價、EPS 預估、評等…）快取"""
+
+    __tablename__ = "analyst_snapshots"
+
+    symbol: Mapped[str] = mapped_column(String(20), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON)
+    data_source: Mapped[str] = mapped_column(String(20), default="")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CrawlRun(Base):
+    """爬蟲執行紀錄（可觀測性）"""
+
+    __tablename__ = "crawl_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job: Mapped[str] = mapped_column(String(50), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="running")
+    items: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -7,6 +7,50 @@ AssetType = Literal["stock", "etf", "crypto", "fund", "index", "other"]
 Period = Literal["3mo", "6mo", "1y", "2y", "5y"]
 
 
+# ---------- 認證 ----------
+class RegisterIn(BaseModel):
+    username: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
+    password: str = Field(min_length=8, max_length=72)
+    email: str = Field(default="", max_length=200)
+
+
+class LoginIn(BaseModel):
+    username: str = Field(max_length=50)
+    password: str = Field(max_length=72)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+    email: str
+    created_at: datetime
+    last_login_at: datetime | None
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+
+class AuditLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    method: str
+    path: str
+    query: str
+    body: dict | list | str | None
+    status_code: int
+    ip: str
+    user_agent: str
+    duration_ms: float
+    created_at: datetime
+
+
+# ---------- 商品 / 行情 ----------
 class AssetCreate(BaseModel):
     symbol: str = Field(min_length=1, max_length=20, examples=["AAPL", "2330.TW", "BTC-USD"])
     name: str = ""
@@ -39,12 +83,15 @@ class PriceOut(BaseModel):
     volume: int
 
 
+# ---------- 分析 ----------
 class Metrics(BaseModel):
     last_close: float
     period_return: float
     annualized_return: float
     annualized_volatility: float
     sharpe_ratio: float
+    sortino_ratio: float
+    calmar_ratio: float
     max_drawdown: float
     var_95: float = Field(description="單日 95% 歷史 VaR（報酬率）")
     beta: float | None = None
@@ -52,14 +99,33 @@ class Metrics(BaseModel):
 
 class IndicatorPoint(BaseModel):
     date: date
+    open: float | None = None
+    high: float | None = None
+    low: float | None = None
     close: float
-    sma20: float | None
-    sma60: float | None
-    bb_upper: float | None
-    bb_lower: float | None
-    rsi14: float | None
-    macd: float | None
-    macd_signal: float | None
+    volume: float | None = None
+    sma20: float | None = None
+    sma60: float | None = None
+    ema12: float | None = None
+    ema26: float | None = None
+    bb_upper: float | None = None
+    bb_lower: float | None = None
+    rsi14: float | None = None
+    macd: float | None = None
+    macd_signal: float | None = None
+    macd_hist: float | None = None
+    k: float | None = None
+    d: float | None = None
+    willr14: float | None = None
+    atr14: float | None = None
+    adx14: float | None = None
+    plus_di: float | None = None
+    minus_di: float | None = None
+    cci20: float | None = None
+    obv: float | None = None
+    mfi14: float | None = None
+    roc12: float | None = None
+    bias20: float | None = None
 
 
 class AnalysisOut(BaseModel):
@@ -84,17 +150,18 @@ class CompareOut(BaseModel):
     metrics: dict[str, Metrics]
 
 
+# ---------- 投資組合 ----------
 class HoldingCreate(BaseModel):
-    symbol: str
+    symbol: str = Field(min_length=1, max_length=20)
     quantity: float = Field(gt=0)
     avg_cost: float = Field(gt=0)
-    note: str = ""
+    note: str = Field(default="", max_length=200)
 
 
 class HoldingUpdate(BaseModel):
     quantity: float | None = Field(default=None, gt=0)
     avg_cost: float | None = Field(default=None, gt=0)
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=200)
 
 
 class HoldingOut(BaseModel):
@@ -120,3 +187,62 @@ class PortfolioSummary(BaseModel):
     annualized_volatility: float | None
     sharpe_ratio: float | None
     holdings: list[HoldingOut]
+
+
+# ---------- 市場資訊 / 爬蟲 ----------
+class NewsOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    url: str
+    title: str
+    source: str
+    summary: str
+    category: str
+    tag: str
+    sentiment: float
+    published_at: datetime | None
+
+
+class MarketIndicatorOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    name: str
+    category: str
+    last: float
+    change_1d: float | None
+    change_1w: float | None
+    change_1m: float | None
+    change_3m: float | None
+    change_ytd: float | None
+    spark: list[float] | None
+    data_source: str
+    updated_at: datetime
+
+
+class MarketOverview(BaseModel):
+    updated_at: datetime | None
+    highlights: list[str]
+    yield_spread_10y_3m: float | None
+    news_sentiment: float | None
+    indicators: list[MarketIndicatorOut]
+
+
+class ExpectationsOut(BaseModel):
+    symbol: str
+    data_source: str
+    fetched_at: datetime
+    data: dict
+
+
+class CrawlRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    job: str
+    status: str
+    items: int
+    error: str
+    started_at: datetime
+    finished_at: datetime | None

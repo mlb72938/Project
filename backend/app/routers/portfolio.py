@@ -4,8 +4,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import Asset, Holding
+from app.models import Holding, User
 from app.schemas import HoldingCreate, HoldingOut, HoldingUpdate, PortfolioSummary
+from app.security import get_current_user
 from app.services import analytics, prices
 from app.services.market_data import MarketDataError
 
@@ -32,10 +33,20 @@ def _holding_out(h: Holding, last: float | None, total_value: float) -> HoldingO
     )
 
 
+def _own_holding(db: Session, user: User, holding_id: int) -> Holding:
+    h = db.get(Holding, holding_id)
+    if h is None or h.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "找不到持倉")
+    return h
+
+
 @router.get("", response_model=PortfolioSummary)
-def summary(db: Session = Depends(get_db)):
+def summary(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     holdings = db.scalars(
-        select(Holding).options(selectinload(Holding.asset)).order_by(Holding.id)
+        select(Holding)
+        .where(Holding.user_id == user.id)
+        .options(selectinload(Holding.asset))
+        .order_by(Holding.id)
     ).all()
     lasts = {h.id: prices.last_change(db, h.asset)[0] for h in holdings}
     total_value = sum(h.quantity * lasts[h.id] for h in holdings if lasts[h.id] is not None)
@@ -64,32 +75,33 @@ def summary(db: Session = Depends(get_db)):
 
 
 @router.post("/holdings", response_model=HoldingOut, status_code=status.HTTP_201_CREATED)
-def add_holding(payload: HoldingCreate, db: Session = Depends(get_db)):
-    asset = prices.get_asset(db, payload.symbol)
-    if asset is None:  # 自動加入觀察清單
-        asset = Asset(symbol=prices.normalize_symbol(payload.symbol))
-        db.add(asset)
-        db.commit()
-        try:
-            prices.refresh_prices(db, asset)
-        except MarketDataError as exc:
-            db.delete(asset)
-            db.commit()
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+def add_holding(
+    payload: HoldingCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    try:
+        asset = prices.ensure_asset(db, payload.symbol)
+    except MarketDataError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
     h = Holding(
-        asset=asset, quantity=payload.quantity, avg_cost=payload.avg_cost, note=payload.note
+        user_id=user.id,
+        asset=asset,
+        quantity=payload.quantity,
+        avg_cost=payload.avg_cost,
+        note=payload.note,
     )
     db.add(h)
     db.commit()
-    last = prices.last_change(db, asset)[0]
-    return _holding_out(h, last, 0)
+    return _holding_out(h, prices.last_change(db, asset)[0], 0)
 
 
 @router.patch("/holdings/{holding_id}", response_model=HoldingOut)
-def update_holding(holding_id: int, payload: HoldingUpdate, db: Session = Depends(get_db)):
-    h = db.get(Holding, holding_id)
-    if h is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "找不到持倉")
+def update_holding(
+    holding_id: int,
+    payload: HoldingUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    h = _own_holding(db, user, holding_id)
     for k, v in payload.model_dump(exclude_none=True).items():
         setattr(h, k, v)
     db.commit()
@@ -97,9 +109,8 @@ def update_holding(holding_id: int, payload: HoldingUpdate, db: Session = Depend
 
 
 @router.delete("/holdings/{holding_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_holding(holding_id: int, db: Session = Depends(get_db)):
-    h = db.get(Holding, holding_id)
-    if h is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "找不到持倉")
-    db.delete(h)
+def delete_holding(
+    holding_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    db.delete(_own_holding(db, user, holding_id))
     db.commit()

@@ -2,6 +2,8 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEV_SECRET = "dev-only-change-me"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -14,6 +16,16 @@ class Settings(BaseSettings):
     fallback_to_demo: bool = True
     risk_free_rate: float = 0.015
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:8080"]
+
+    # 認證
+    secret_key: str = DEV_SECRET
+    access_token_expire_minutes: int = 60 * 12
+
+    # 爬蟲
+    crawl_interval_minutes: int = 30
+    crawl_timeout_seconds: float = 15.0
+    news_retention_days: int = 30
+    crawler_user_agent: str = "FinAnalyzerBot/0.1 (educational project)"
 
 
 @lru_cache

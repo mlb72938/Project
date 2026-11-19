@@ -41,6 +41,11 @@ jobs:
         run: uv run ruff check .
       - name: Ruff format check
         run: uv run ruff format --check .
+      - name: DB migration (upgrade + drift check)
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run alembic downgrade base
       - name: Pytest
         run: uv run pytest -q
 
@@ -70,11 +75,17 @@ jobs:
         run: docker compose up -d --build --wait --wait-timeout 180
       - name: Health check through nginx
         run: curl -fsS http://localhost:8080/api/health
-      - name: Add asset & analyze
+      - name: Register, add asset & analyze
         run: |
-          curl -fsS -X POST http://localhost:8080/api/assets \
+          TOKEN=$(curl -fsS -X POST http://localhost:8080/api/auth/register \
+            -H 'Content-Type: application/json' \
+            -d '{"username":"ci-user","password":"ci-password-123"}' | jq -r .access_token)
+          AUTH="Authorization: Bearer $TOKEN"
+          curl -fsS -X POST http://localhost:8080/api/assets -H "$AUTH" \
             -H 'Content-Type: application/json' -d '{"symbol":"SPY","asset_type":"etf"}'
-          curl -fsS "http://localhost:8080/api/analysis/SPY?period=6mo" > /dev/null
+          curl -fsS "http://localhost:8080/api/analysis/SPY?period=6mo" -H "$AUTH" > /dev/null
+          curl -fsS http://localhost:8080/api/audit/me -H "$AUTH" | jq -e 'length > 0'
+          docker compose ps crawler --format '{{.State}}' | grep -q running
       - name: Logs on failure
         if: failure()
         run: docker compose logs

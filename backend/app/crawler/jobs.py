@@ -1,0 +1,143 @@
+"""爬蟲工作：每個工作都會寫一筆 CrawlRun 方便觀察執行狀況。"""
+
+import logging
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.crawler import feeds, market, sentiment
+from app.models import Asset, CrawlRun, NewsArticle, WatchlistItem
+
+logger = logging.getLogger(__name__)
+
+MARKET_QUERIES = [
+    ("台股", "台股 大盤 when:3d", "zh"),
+    ("美股", "美股 華爾街 when:3d", "zh"),
+    ("總經", "Fed 利率 通膨 CPI when:7d", "zh"),
+    ("Global", "stock market today when:2d", "en"),
+]
+
+INDUSTRY_TOPICS = [
+    ("半導體", "半導體 產業 趨勢 when:7d"),
+    ("AI", "AI 伺服器 產業 when:7d"),
+    ("電動車", "電動車 產業 when:7d"),
+    ("金融", "金控 銀行 獲利 when:7d"),
+    ("生技醫療", "生技 醫療 產業 when:7d"),
+    ("能源", "原油 能源 產業 when:7d"),
+    ("航運", "航運 運價 when:7d"),
+]
+
+
+def _run(db: Session, job: str, fn: Callable[[], int]) -> CrawlRun:
+    run = CrawlRun(job=job, started_at=datetime.now(UTC))
+    db.add(run)
+    db.commit()
+    try:
+        run.items = fn()
+        run.status = "success"
+    except Exception as exc:
+        db.rollback()
+        logger.exception("爬蟲工作 %s 失敗", job)
+        run.status, run.error = "failed", str(exc)[:2000]
+    run.finished_at = datetime.now(UTC)
+    db.commit()
+    return run
+
+
+def save_articles(db: Session, items: list[dict], category: str, tag: str) -> int:
+    if not items:
+        return 0
+    urls = [i["url"] for i in items]
+    existing = set(db.scalars(select(NewsArticle.url).where(NewsArticle.url.in_(urls))))
+    added = 0
+    for it in items:
+        if it["url"] in existing:
+            continue
+        existing.add(it["url"])
+        db.add(
+            NewsArticle(
+                **it,
+                category=category,
+                tag=tag[:50],
+                sentiment=sentiment.score(f"{it['title']} {it['summary']}"),
+            )
+        )
+        added += 1
+    db.commit()
+    return added
+
+
+def _crawl_queries(db: Session, category: str, queries: list[tuple[str, str, str]]) -> int:
+    total, errors = 0, []
+    for tag, q, lang in queries:
+        try:
+            total += save_articles(
+                db, feeds.fetch_feed(feeds.google_news_url(q, lang)), category, tag
+            )
+        except Exception as exc:
+            errors.append(f"{tag}: {exc}")
+    if errors and total == 0:
+        raise RuntimeError("; ".join(errors))
+    return total
+
+
+def crawl_market_news(db: Session) -> CrawlRun:
+    return _run(db, "market_news", lambda: _crawl_queries(db, "market", MARKET_QUERIES))
+
+
+def crawl_industry_news(db: Session) -> CrawlRun:
+    queries = [(tag, q, "zh") for tag, q in INDUSTRY_TOPICS]
+    return _run(db, "industry_news", lambda: _crawl_queries(db, "industry", queries))
+
+
+def crawl_symbol_news(db: Session, symbol: str, name: str = "") -> CrawlRun:
+    def work() -> int:
+        sym = symbol.upper()
+        items: list[dict] = []
+        if not sym.endswith(".TW") and not sym.endswith(".TWO"):
+            try:
+                items += feeds.fetch_feed(feeds.yahoo_finance_url(sym), limit=20)
+            except Exception as exc:
+                logger.warning("Yahoo RSS %s 失敗：%s", sym, exc)
+        query = f"{name or sym.split('.')[0]} 股票 when:14d"
+        items += feeds.fetch_feed(feeds.google_news_url(query), limit=20)
+        return save_articles(db, items, "symbol", sym)
+
+    return _run(db, f"symbol_news:{symbol.upper()}", work)
+
+
+def refresh_market_overview(db: Session) -> CrawlRun:
+    return _run(db, "market_overview", lambda: market.refresh_overview(db))
+
+
+def purge_old_news(db: Session) -> int:
+    cutoff = datetime.now(UTC) - timedelta(days=get_settings().news_retention_days)
+    res = db.execute(delete(NewsArticle).where(NewsArticle.fetched_at < cutoff))
+    db.commit()
+    return res.rowcount or 0
+
+
+def watched_assets(db: Session) -> list[Asset]:
+    """所有使用者觀察清單中的商品（去重）"""
+    return list(
+        db.scalars(
+            select(Asset).join(WatchlistItem).group_by(Asset.id).order_by(func.count().desc())
+        )
+    )
+
+
+def run_all(db: Session) -> list[CrawlRun]:
+    runs = [refresh_market_overview(db), crawl_market_news(db), crawl_industry_news(db)]
+    for asset in watched_assets(db)[:30]:
+        clean_name = asset.name.replace("(Demo)", "").strip()
+        runs.append(crawl_symbol_news(db, asset.symbol, clean_name))
+    purged = purge_old_news(db)
+    logger.info(
+        "爬蟲完成：%s；清除舊新聞 %d 筆",
+        ", ".join(f"{r.job}={r.status}({r.items})" for r in runs),
+        purged,
+    )
+    return runs

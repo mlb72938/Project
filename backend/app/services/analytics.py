@@ -7,9 +7,13 @@ TRADING_DAYS = 252
 
 
 def _f(x) -> float | None:
-    if x is None or (isinstance(x, float) and (np.isnan(x) or np.isinf(x))):
+    if x is None:
         return None
-    return float(x)
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return None
+    return None if np.isnan(x) or np.isinf(x) else x
 
 
 def daily_returns(close: pd.Series) -> pd.Series:
@@ -21,6 +25,7 @@ def max_drawdown(close: pd.Series) -> float:
     return float((close / peak - 1).min())
 
 
+# ---------------------------------------------------------------- 風險報酬指標
 def compute_metrics(
     close: pd.Series, risk_free: float = 0.0, benchmark: pd.Series | None = None
 ) -> dict:
@@ -30,6 +35,11 @@ def compute_metrics(
     ann_ret = float((1 + period_return) ** (TRADING_DAYS / n) - 1) if n > 0 else 0.0
     ann_vol = float(rets.std(ddof=1) * np.sqrt(TRADING_DAYS)) if n > 1 else 0.0
     sharpe = (ann_ret - risk_free) / ann_vol if ann_vol > 0 else 0.0
+    downside = rets[rets < 0]
+    down_dev = float(np.sqrt((downside**2).mean()) * np.sqrt(TRADING_DAYS)) if len(downside) else 0
+    sortino = (ann_ret - risk_free) / down_dev if down_dev > 0 else 0.0
+    mdd = max_drawdown(close)
+    calmar = ann_ret / abs(mdd) if mdd < 0 else 0.0
     var_95 = float(np.percentile(rets, 5)) if n > 0 else 0.0
     beta = None
     if benchmark is not None:
@@ -42,60 +52,173 @@ def compute_metrics(
         "annualized_return": ann_ret,
         "annualized_volatility": ann_vol,
         "sharpe_ratio": float(sharpe),
-        "max_drawdown": max_drawdown(close),
+        "sortino_ratio": float(sortino),
+        "calmar_ratio": float(calmar),
+        "max_drawdown": mdd,
         "var_95": var_95,
         "beta": beta,
     }
 
 
+# ---------------------------------------------------------------- 技術指標
+def _wilder(s: pd.Series, n: int) -> pd.Series:
+    return s.ewm(alpha=1 / n, min_periods=n, adjust=False).mean()
+
+
 def rsi(close: pd.Series, window: int = 14) -> pd.Series:
     delta = close.diff()
-    gain = delta.clip(lower=0).ewm(alpha=1 / window, min_periods=window, adjust=False).mean()
-    loss = (-delta.clip(upper=0)).ewm(alpha=1 / window, min_periods=window, adjust=False).mean()
+    gain = _wilder(delta.clip(lower=0), window)
+    loss = _wilder(-delta.clip(upper=0), window)
     rs = gain / loss.replace(0, np.nan)
     out = 100 - 100 / (1 + rs)
     return out.where(loss != 0, 100.0).where(gain.notna())
 
 
-def indicators(close: pd.Series) -> pd.DataFrame:
-    df = pd.DataFrame({"close": close})
-    df["sma20"] = close.rolling(20).mean()
-    df["sma60"] = close.rolling(60).mean()
+def stochastic_kd(
+    high: pd.Series, low: pd.Series, close: pd.Series, n: int = 9
+) -> tuple[pd.Series, pd.Series]:
+    """台股常用 KD(9,3,3)：K = 2/3 K' + 1/3 RSV，D = 2/3 D' + 1/3 K，初始值 50。"""
+    lo, hi = low.rolling(n).min(), high.rolling(n).max()
+    rsv = ((close - lo) / (hi - lo).replace(0, np.nan) * 100).to_numpy()
+    k = np.full(len(close), np.nan)
+    d = np.full(len(close), np.nan)
+    pk = pd_ = 50.0
+    for i, r in enumerate(rsv):
+        if np.isnan(r):
+            continue
+        pk = 2 / 3 * pk + r / 3
+        pd_ = 2 / 3 * pd_ + pk / 3
+        k[i], d[i] = pk, pd_
+    return pd.Series(k, index=close.index), pd.Series(d, index=close.index)
+
+
+def indicators(df: pd.DataFrame) -> pd.DataFrame:
+    """輸入 OHLCV（index 為日期），回傳所有技術指標欄位。"""
+    close = df["close"].astype(float)
+    high = df.get("high", close).astype(float)
+    low = df.get("low", close).astype(float)
+    volume = df.get("volume", pd.Series(0.0, index=df.index)).astype(float)
+
+    out = pd.DataFrame(index=df.index)
+    out["open"] = df.get("open", close).astype(float)
+    out["high"], out["low"], out["close"], out["volume"] = high, low, close, volume
+
+    # 趨勢：均線、布林
+    out["sma20"] = close.rolling(20).mean()
+    out["sma60"] = close.rolling(60).mean()
+    out["ema12"] = close.ewm(span=12, adjust=False).mean()
+    out["ema26"] = close.ewm(span=26, adjust=False).mean()
     std20 = close.rolling(20).std()
-    df["bb_upper"] = df["sma20"] + 2 * std20
-    df["bb_lower"] = df["sma20"] - 2 * std20
-    df["rsi14"] = rsi(close)
-    ema12 = close.ewm(span=12, adjust=False).mean()
-    ema26 = close.ewm(span=26, adjust=False).mean()
-    df["macd"] = ema12 - ema26
-    df["macd_signal"] = df["macd"].ewm(span=9, adjust=False).mean()
-    return df
+    out["bb_upper"] = out["sma20"] + 2 * std20
+    out["bb_lower"] = out["sma20"] - 2 * std20
+    out["bias20"] = (close / out["sma20"] - 1) * 100
+
+    # 動能：RSI、MACD、KD、威廉、ROC、CCI
+    out["rsi14"] = rsi(close)
+    out["macd"] = out["ema12"] - out["ema26"]
+    out["macd_signal"] = out["macd"].ewm(span=9, adjust=False).mean()
+    out["macd_hist"] = out["macd"] - out["macd_signal"]
+    out["k"], out["d"] = stochastic_kd(high, low, close)
+    hi14, lo14 = high.rolling(14).max(), low.rolling(14).min()
+    out["willr14"] = (hi14 - close) / (hi14 - lo14).replace(0, np.nan) * -100
+    out["roc12"] = close.pct_change(12) * 100
+    tp = (high + low + close) / 3
+    tp_sma = tp.rolling(20).mean()
+    mad = tp.rolling(20).apply(lambda x: np.abs(x - x.mean()).mean(), raw=True)
+    out["cci20"] = (tp - tp_sma) / (0.015 * mad.replace(0, np.nan))
+
+    # 波動與趨勢強度：ATR、ADX/DI
+    prev_close = close.shift()
+    tr = pd.concat([high - low, (high - prev_close).abs(), (low - prev_close).abs()], axis=1).max(
+        axis=1
+    )
+    atr = _wilder(tr, 14)
+    out["atr14"] = atr
+    up, down = high.diff(), -low.diff()
+    plus_dm = up.where((up > down) & (up > 0), 0.0)
+    minus_dm = down.where((down > up) & (down > 0), 0.0)
+    plus_di = 100 * _wilder(plus_dm, 14) / atr.replace(0, np.nan)
+    minus_di = 100 * _wilder(minus_dm, 14) / atr.replace(0, np.nan)
+    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)
+    out["plus_di"], out["minus_di"], out["adx14"] = plus_di, minus_di, _wilder(dx, 14)
+
+    # 量能：OBV、MFI
+    out["obv"] = (np.sign(close.diff()).fillna(0) * volume).cumsum()
+    mf = tp * volume
+    pos = mf.where(tp > tp.shift(), 0.0).rolling(14).sum()
+    neg = mf.where(tp < tp.shift(), 0.0).rolling(14).sum()
+    out["mfi14"] = (100 - 100 / (1 + pos / neg.replace(0, np.nan))).where(neg != 0, 100.0)
+    out.loc[pos.isna(), "mfi14"] = np.nan
+    return out
 
 
 def signals(ind: pd.DataFrame) -> list[str]:
     """依最新指標產生簡易文字訊號（僅供參考，非投資建議）。"""
     out: list[str] = []
-    last = ind.iloc[-1]
-    if pd.notna(last.rsi14):
+    if len(ind) < 2:
+        return out
+    last, prev = ind.iloc[-1], ind.iloc[-2]
+    ok = pd.notna
+
+    if ok(last.rsi14):
         if last.rsi14 >= 70:
-            out.append(f"RSI {last.rsi14:.1f}：處於超買區")
+            out.append(f"RSI {last.rsi14:.1f}：超買區")
         elif last.rsi14 <= 30:
-            out.append(f"RSI {last.rsi14:.1f}：處於超賣區")
-    if pd.notna(last.sma20) and pd.notna(last.sma60) and len(ind) > 1:
-        prev = ind.iloc[-2]
+            out.append(f"RSI {last.rsi14:.1f}：超賣區")
+    if ok(last.sma20) and ok(last.sma60) and ok(prev.sma20) and ok(prev.sma60):
         if prev.sma20 <= prev.sma60 and last.sma20 > last.sma60:
             out.append("SMA20 向上穿越 SMA60：黃金交叉")
         elif prev.sma20 >= prev.sma60 and last.sma20 < last.sma60:
             out.append("SMA20 向下穿越 SMA60：死亡交叉")
         else:
-            trend = "多頭" if last.sma20 > last.sma60 else "空頭"
-            out.append(f"均線排列：{trend}")
-    if pd.notna(last.bb_upper) and last.close > last.bb_upper:
+            out.append(f"均線排列：{'多頭' if last.sma20 > last.sma60 else '空頭'}")
+    if ok(last.bb_upper) and last.close > last.bb_upper:
         out.append("收盤價突破布林上軌")
-    elif pd.notna(last.bb_lower) and last.close < last.bb_lower:
+    elif ok(last.bb_lower) and last.close < last.bb_lower:
         out.append("收盤價跌破布林下軌")
-    if pd.notna(last.macd) and pd.notna(last.macd_signal):
-        out.append("MACD 位於訊號線之上" if last.macd > last.macd_signal else "MACD 位於訊號線之下")
+    if ok(last.macd) and ok(last.macd_signal) and ok(prev.macd) and ok(prev.macd_signal):
+        if prev.macd <= prev.macd_signal and last.macd > last.macd_signal:
+            out.append("MACD 黃金交叉")
+        elif prev.macd >= prev.macd_signal and last.macd < last.macd_signal:
+            out.append("MACD 死亡交叉")
+        else:
+            out.append(
+                "MACD 位於訊號線之上" if last.macd > last.macd_signal else "MACD 位於訊號線之下"
+            )
+    if ok(last.k) and ok(last.d) and ok(prev.k) and ok(prev.d):
+        if prev.k <= prev.d and last.k > last.d:
+            zone = "（低檔）" if last.k < 20 else ""
+            out.append(f"KD 黃金交叉{zone}：K={last.k:.1f}")
+        elif prev.k >= prev.d and last.k < last.d:
+            zone = "（高檔）" if last.k > 80 else ""
+            out.append(f"KD 死亡交叉{zone}：K={last.k:.1f}")
+        elif last.k > 80:
+            out.append(f"KD 高檔鈍化區：K={last.k:.1f}")
+        elif last.k < 20:
+            out.append(f"KD 低檔區：K={last.k:.1f}")
+    if ok(last.adx14):
+        if last.adx14 >= 25:
+            direction = "上升" if last.plus_di > last.minus_di else "下降"
+            out.append(f"ADX {last.adx14:.1f}：{direction}趨勢明確")
+        elif last.adx14 < 20:
+            out.append(f"ADX {last.adx14:.1f}：盤整、無明顯趨勢")
+    if ok(last.willr14):
+        if last.willr14 >= -20:
+            out.append(f"威廉指標 {last.willr14:.1f}：超買")
+        elif last.willr14 <= -80:
+            out.append(f"威廉指標 {last.willr14:.1f}：超賣")
+    if ok(last.cci20):
+        if last.cci20 > 100:
+            out.append(f"CCI {last.cci20:.0f}：強勢區")
+        elif last.cci20 < -100:
+            out.append(f"CCI {last.cci20:.0f}：弱勢區")
+    if ok(last.mfi14):
+        if last.mfi14 >= 80:
+            out.append(f"MFI {last.mfi14:.1f}：資金過熱")
+        elif last.mfi14 <= 20:
+            out.append(f"MFI {last.mfi14:.1f}：資金過冷")
+    if ok(last.bias20) and abs(last.bias20) >= 10:
+        out.append(f"20 日乖離率 {last.bias20:+.1f}%：偏離均線較大")
     return out
 
 
@@ -103,6 +226,7 @@ def indicator_records(ind: pd.DataFrame) -> list[dict]:
     return [{"date": idx, **{k: _f(v) for k, v in row.items()}} for idx, row in ind.iterrows()]
 
 
+# ---------------------------------------------------------------- 多商品
 def compare(closes: dict[str, pd.Series]) -> tuple[list[dict], dict[str, dict[str, float]]]:
     frame = pd.DataFrame(closes).dropna()
     if frame.empty:
@@ -130,3 +254,19 @@ def portfolio_risk(
     ann_ret = float(np.mean(port) * TRADING_DAYS)
     sharpe = (ann_ret - risk_free) / ann_vol if ann_vol > 0 else None
     return ann_vol, sharpe
+
+
+def period_change(close: pd.Series, days: int) -> float | None:
+    if len(close) <= days:
+        return None
+    return float(close.iloc[-1] / close.iloc[-1 - days] - 1)
+
+
+def ytd_change(close: pd.Series) -> float | None:
+    if close.empty:
+        return None
+    last_date = pd.Timestamp(close.index[-1])
+    prior = close[[pd.Timestamp(d).year < last_date.year for d in close.index]]
+    if prior.empty:
+        return None
+    return float(close.iloc[-1] / prior.iloc[-1] - 1)

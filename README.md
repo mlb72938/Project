@@ -1,26 +1,69 @@
 # FinAnalyzer：投資金融商品分析平台
 
-這個 Web 應用用來追蹤股票、ETF、加密貨幣等金融商品，並做技術分析、風險分析與投資組合管理。
+這個 Web 應用用來追蹤股票、ETF、加密貨幣等金融商品。主要功能：
+
+- 個人帳號，每位使用者的資料分開保存
+- 技術分析與風險分析
+- 投資組合管理
+- 自動爬取新聞與市場公開資訊
+- 每一筆使用者輸入都會寫進資料庫保存
 
 | 層級 | 技術 |
 |---|---|
 | 前端 | React 18 + TypeScript + Vite + Recharts |
 | 後端 API | FastAPI + SQLAlchemy 2 + pandas/numpy |
-| 資料庫 | PostgreSQL 16（行情快取、觀察清單、持倉） |
-| 行情來源 | yfinance（Yahoo Finance），可切換為離線 `demo` 模擬資料 |
+| 認證 | JWT（PyJWT）+ bcrypt 密碼雜湊 |
+| 資料庫 | PostgreSQL 16，資料表結構由 Alembic 遷移管理 |
+| 爬蟲 | httpx + feedparser（Google News / Yahoo Finance RSS）、yfinance |
 | Python 環境 | uv |
 | 容器化 | Docker / Docker Compose（Podman 亦相容） |
 | DevOps | GitHub Actions CI/CD → GHCR，可選擇自動部署到 VM（self-hosted runner） |
 
 ## 功能
 
-- **觀察清單**：新增、刪除商品並更新行情，例如 `AAPL`、`2330.TW`、`0050.TW`、`BTC-USD`。
-- **個股分析**
-  - 指標：區間報酬、年化報酬、年化波動、夏普值、最大回撤、單日 95% VaR、Beta（可指定基準，例如 SPY）。
-  - 技術指標：SMA20/60、布林通道、RSI(14)、MACD(12,26,9)。
-  - 系統會依指標自動給出文字訊號，例如黃金交叉、超買或超賣。
-- **比較分析**：最多 8 檔商品的累積績效（起點為 100）、日報酬相關係數矩陣，以及風險報酬指標對照。
-- **投資組合**：持倉 CRUD、市值與未實現損益、權重圓餅圖、組合年化波動與夏普值。
+### 帳號與活動紀錄
+- **註冊與登入**：密碼以 bcrypt 雜湊保存。登入後取得 JWT，有效期 12 小時。
+- **資料隔離**：每位使用者有自己的觀察清單和投資組合。行情快取則所有人共用，避免重複抓取。
+- **輸入紀錄**：所有 `/api` 請求都會寫入 `audit_logs` 表，由 ASGI 中介層 [app/audit.py](backend/app/audit.py) 負責。
+  - 記錄欄位：使用者、方法、路徑、查詢參數、JSON 內容、狀態碼、IP、User-Agent、耗時。
+  - 名稱含 `password`、`token`、`secret` 的欄位一律遮蔽成 `***`。
+  - 登入失敗也會記錄，可用來追查異常嘗試。
+  - 使用者可在「活動紀錄」頁查看自己的紀錄。
+
+### 市場概況與爬蟲
+由獨立的 `crawler` 容器定時執行，預設每 30 分鐘一次，也可以在頁面上手動觸發。
+
+| 類別 | 內容 | 來源 |
+|---|---|---|
+| 主要指數 | S&P 500、那斯達克、道瓊、費半、台灣加權、日經、恆生 | yfinance |
+| 利率與市場預期 | 美債 3M / 5Y / 10Y / 30Y 殖利率，自動計算 10Y−3M 利差並判斷殖利率曲線是否倒掛 | yfinance |
+| 情緒 | VIX 恐慌指數、新聞情緒平均值 | yfinance、爬蟲 |
+| 原物料、匯率、加密貨幣 | 黃金、原油、銅、美元指數、美元/台幣、美元/日圓、BTC、ETH | yfinance |
+| 產業趨勢 | 12 檔美股類股 ETF 在 1 週、1 月、3 月、今年的報酬（產業輪動圖）；7 個產業主題新聞 | yfinance、Google News |
+| 新聞 | 台股、美股、總經、國際市場新聞；觀察清單中每檔個股的新聞 | Google News RSS、Yahoo Finance RSS |
+| 分析師預期 | 目標價（平均、最高、最低）、評等、預估 EPS、本益比、下次財報日與 EPS 和營收預估 | yfinance |
+
+- 每篇新聞會以中英文關鍵字字典計算情緒分數，範圍 −1 到 1。這個方法很粗略，只適合當參考，日後可換成 FinBERT 等模型。
+- 每次爬蟲執行都會寫一筆 `crawl_runs` 紀錄（成功或失敗、筆數、錯誤訊息），方便觀察。
+- 爬蟲使用公開 RSS，不直接解析網頁 HTML，並帶有可識別的 User-Agent。新聞超過 30 天會自動清除。
+
+### 技術分析（個股頁）
+
+| 類型 | 指標 |
+|---|---|
+| 主圖疊加 | SMA 20/60、EMA 12/26、布林通道 |
+| 動能 | RSI(14)、KD(9,3,3)（台股算法）、MACD(12,26,9)、威廉 %R(14)、CCI(20)、ROC(12) |
+| 趨勢強度與波動 | ADX / +DI / −DI(14)、ATR(14)、乖離率(20) |
+| 量能 | 成交量、OBV、MFI(14) |
+| 風險報酬 | 區間與年化報酬、年化波動、夏普值、Sortino、Calmar、最大回撤、日 VaR 95%、Beta |
+
+- 副圖指標可以自由勾選，你的選擇會記在瀏覽器裡。所有圖表的游標會同步移動。
+- 指標用完整歷史資料計算後再截取區間，所以長天期均線在區間第一天就有值。
+- 系統會自動產生文字訊號，例如均線、MACD、KD 的黃金或死亡交叉，ADX 判斷的趨勢強弱，以及 RSI、威廉、CCI、MFI 的超買超賣。
+
+### 其他功能
+- **比較分析**：最多 8 檔商品的累積績效、相關係數矩陣、風險指標對照。
+- **投資組合**：持倉 CRUD、市值與損益、權重圓餅圖、組合的波動與夏普值。
 
 > 平台上的數據與訊號只供學習參考，不構成投資建議。
 
@@ -29,14 +72,19 @@
 ```mermaid
 flowchart LR
   U[瀏覽器] -->|:8080| N[nginx<br/>React 靜態檔]
-  N -->|/api 反向代理| B[FastAPI<br/>:8000]
+  N -->|/api 反向代理| B[FastAPI<br/>JWT 認證 + Audit 中介層]
   B --> P[(PostgreSQL)]
-  B -->|行情| Y[Yahoo Finance]
+  C[crawler 排程容器] --> P
+  C -->|RSS| G[Google News / Yahoo RSS]
+  C -->|行情| Y[Yahoo Finance]
+  B -->|行情 / 分析師預期| Y
 ```
+
+主要資料表：`users`、`watchlist_items`、`assets`、`price_bars`、`holdings`、`audit_logs`、`news_articles`、`market_indicators`、`analyst_snapshots`、`crawl_runs`。
 
 ```mermaid
 flowchart LR
-  D[git push / PR] --> CI[CI：ruff + pytest on PostgreSQL<br/>前端 tsc + build<br/>docker compose smoke test]
+  D[git push / PR] --> CI[CI：ruff + Alembic 遷移檢查 + pytest on PostgreSQL<br/>前端 tsc + build<br/>docker compose smoke test]
   CI -->|main 成功| CD[CD：建置映像 → GHCR]
   CD -->|選用| VM[Ubuntu VM<br/>self-hosted runner<br/>docker compose pull && up]
 ```
@@ -44,21 +92,23 @@ flowchart LR
 ## 目錄結構
 
 ```
-backend/            FastAPI 服務
+backend/
   app/
-    main.py         進入點、/api/health
-    models.py       SQLAlchemy 模型（Asset, PriceBar, Holding）
-    schemas.py      Pydantic schema
-    routers/        assets / analysis / portfolio
-    services/       market_data（資料來源）、prices（DB 快取）、analytics（指標計算）
-  tests/            pytest（單元測試與 API 測試）
-  Dockerfile
-frontend/           React SPA
-  src/pages/        Watchlist / AssetDetail / Compare / Portfolio
-  nginx.conf        正式環境：提供靜態檔並代理 /api
-  Dockerfile
-docker-compose.yml
-.github/workflows/  ci.yml、cd.yml
+    main.py          進入點、/api/health
+    security.py      bcrypt、JWT、get_current_user
+    audit.py         記錄所有 API 輸入的 ASGI 中介層
+    models.py        SQLAlchemy 模型
+    routers/         auth / assets / analysis / portfolio / market / audit
+    services/        market_data（行情來源）、prices（DB 快取）、analytics（指標計算）
+    crawler/         feeds（RSS）、sentiment（情緒分數）、market（市場概況、分析師預期）、jobs（爬蟲工作）
+    worker.py        爬蟲排程主程式
+  migrations/        Alembic 遷移
+  tests/             pytest（認證、資料隔離、輸入紀錄、爬蟲、指標、API）
+frontend/
+  src/auth.tsx       登入狀態（AuthContext）
+  src/pages/         Login / Market / Watchlist / AssetDetail / Compare / Portfolio / Activity
+docker-compose.yml   db / backend / crawler / frontend
+.github/workflows/   ci.yml、cd.yml
 ```
 
 ## 快速開始（在 Ubuntu VM 上）
@@ -74,67 +124,81 @@ sudo usermod -aG docker $USER   # 重新登入後生效
 
 ```bash
 git clone https://github.com/mlb72938/Project.git && cd Project
-cp .env.example .env            # 視需要修改密碼
-make up                         # 等同 docker compose up -d --build
+cp .env.example .env
+# 編輯 .env：至少把 SECRET_KEY 換成隨機字串（可用 openssl rand -hex 32 產生）
+make up
 ```
 
-- 前端：http://<VM-IP>:8080
-- API 文件（Swagger）：http://<VM-IP>:8000/docs
+- 前端：http://<VM-IP>:8080。先註冊帳號再登入。
+- API 文件（Swagger）：http://<VM-IP>:8000/docs。用 `/api/auth/login` 取得 token 後，按 Authorize 貼上即可測試其他 API。
+- 爬蟲啟動約 1 分鐘後，「市場概況」頁就會有資料。查看爬蟲日誌：`make crawler-logs`。
 
-VM 無法連外網時，在 `.env` 設定 `MARKET_DATA_PROVIDER=demo` 改用模擬資料。
+如果 VM 無法連外網，在 `.env` 設定 `MARKET_DATA_PROVIDER=demo` 改用模擬行情。此時新聞爬蟲會失敗，失敗原因會記錄在 crawl_runs。
+
+> **從舊版本升級**：如果你之前執行過舊版的 `make up`，資料庫裡的舊資料表沒有遷移紀錄，Alembic 會因此失敗。請先執行 `make reset-db`（注意：會清空資料庫）再 `make up`。
 
 ### 3. 本機開發模式（支援熱重載）
 
 ```bash
-# 安裝 uv 與 Node.js 20
-curl -LsSf https://astral.sh/uv/install.sh | sh
+curl -LsSf https://astral.sh/uv/install.sh | sh && source ~/.bashrc
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - && sudo apt install -y nodejs
 
-make backend-dev     # 只用 Docker 啟動 PostgreSQL，後端由 uv 執行（:8000）
-make frontend-dev    # 另開終端機啟動 Vite dev server（:5173，/api 自動代理到 :8000）
+make backend-dev     # 用 Docker 啟動 PostgreSQL，套用遷移後啟動後端（:8000）
+make frontend-dev    # 另開終端機啟動 Vite（:5173）
+make crawler-dev     # （選用）另開終端機執行爬蟲
 ```
 
-在 VS Code Remote-SSH 中開啟 5173 或 8000 埠時，VS Code 會自動做 port forwarding，可以直接用本機瀏覽器開啟。
-
-### 4. 測試與程式碼檢查
+### 4. 測試、程式碼檢查與資料庫遷移
 
 ```bash
-make test   # pytest（預設使用 SQLite 與 demo 行情，不需要網路）
-make lint   # ruff check / ruff format --check / tsc
+make test                          # pytest（SQLite + demo 行情，網路請求已 mock）
+make lint                          # ruff check / ruff format --check / tsc
+make migration m="add some field"  # 修改 models.py 後產生新的遷移檔
+make migrate                       # 套用遷移
 ```
 
 ## API 一覽
 
+除了 `/api/health` 和 `/api/auth/register`、`/api/auth/login` 之外，其他 API 都要帶 `Authorization: Bearer <token>`。
+
 | Method | Path | 說明 |
 |---|---|---|
-| GET | `/api/health` | 健康檢查（含 DB 連線） |
-| GET / POST | `/api/assets` | 列出或新增觀察清單商品 |
-| GET / DELETE | `/api/assets/{symbol}` | 查詢或刪除商品 |
+| GET | `/api/health` | 健康檢查 |
+| POST | `/api/auth/register` | 註冊，回傳 token |
+| POST | `/api/auth/login` | 登入，回傳 token |
+| GET | `/api/auth/me` | 目前登入的使用者 |
+| GET | `/api/audit/me?method=POST` | 我的活動紀錄 |
+| GET / POST | `/api/assets` | 我的觀察清單、加入商品 |
+| GET / DELETE | `/api/assets/{symbol}` | 查詢商品、從觀察清單移除 |
 | POST | `/api/assets/{symbol}/refresh` | 重新抓取行情 |
 | GET | `/api/assets/{symbol}/prices?period=1y` | 日 K 資料 |
 | GET | `/api/analysis/{symbol}?period=1y&benchmark=SPY` | 指標、技術指標與訊號 |
-| POST | `/api/analysis/compare` | 多商品比較，body：`{"symbols":[...],"period":"1y"}` |
+| POST | `/api/analysis/compare` | 多商品比較 |
 | GET | `/api/portfolio` | 投資組合總覽 |
 | POST | `/api/portfolio/holdings` | 新增持倉 |
 | PATCH / DELETE | `/api/portfolio/holdings/{id}` | 修改或刪除持倉 |
-
-`period` 可選 `3mo`、`6mo`、`1y`、`2y`、`5y`。
+| GET | `/api/market/overview` | 市場概況（指數、利率、產業、重點摘要） |
+| GET | `/api/market/news?category=industry&tag=半導體&q=` | 新聞（category 可選 market、industry、symbol） |
+| GET | `/api/market/news/tags` | 新聞標籤清單 |
+| GET | `/api/market/expectations/{symbol}` | 分析師預期 |
+| POST | `/api/market/crawl?symbol=` | 手動觸發爬蟲（背景執行） |
+| GET | `/api/market/crawl-runs` | 爬蟲執行紀錄 |
 
 ## DevOps 流程
 
 1. **CI**（[.github/workflows/ci.yml](.github/workflows/ci.yml)）：每次 push 或 PR 都會執行。
-   - 後端：用 uv 安裝套件，接著跑 `ruff check`、`ruff format --check`，再對 **PostgreSQL service container** 跑 pytest。
+   - 後端：
+     - 程式碼檢查：`ruff check` 與 `ruff format --check`。
+     - 遷移檢查：在 PostgreSQL 上執行 `alembic upgrade` 和 `downgrade`，並用 `alembic check` 確認模型和遷移檔一致。
+     - 測試：在 PostgreSQL 上跑 pytest。
    - 前端：TypeScript 型別檢查與正式 build。
-   - 整合：用 `docker compose up --wait` 啟動整個系統，再透過 nginx 打 API 做 smoke test。
-2. **CD**（[.github/workflows/cd.yml](.github/workflows/cd.yml)）
-   - main 分支的 CI 成功後，建置 backend 與 frontend 映像並推送到 `ghcr.io/mlb72938/fin-analyzer-*`，標籤為 `latest` 與 commit SHA。
-   - 推送 `v1.0.0` 這類 tag 時，會發佈對應的版本號映像。
+   - 整合：啟動整個 Compose 系統，再透過 nginx 測試註冊、加入商品、分析、活動紀錄 API，並確認 crawler 容器正在執行。
+2. **CD**（[.github/workflows/cd.yml](.github/workflows/cd.yml)）：main 分支 CI 成功後，建置映像並推送到 `ghcr.io/mlb72938/fin-analyzer-*`；推送 `v*` tag 時發佈對應版本。
 3. **自動部署到 VM（選用）**
-   1. 在 GitHub repo 的 Settings → Actions → Runners 新增 self-hosted runner，並依指示安裝到 Ubuntu VM。
-   2. 在 Settings → Secrets and variables → Actions → Variables 新增 `ENABLE_VM_DEPLOY=true`。
-   3. 之後每次合併到 main，VM 會自動執行 `docker compose pull && up`。
-   - 也可以手動部署：在 VM 上執行 `make pull`。
-4. **Dependabot**：每週檢查 Python、npm、Docker 與 Actions 的相依套件更新。
+   1. 在 GitHub repo 的 Settings → Actions → Runners 新增 self-hosted runner，並安裝到 VM。
+   2. 在 Settings → Variables 新增 `ENABLE_VM_DEPLOY=true`。
+   3. 之後每次合併到 main，VM 會自動拉取新映像並重啟。容器啟動時會自動套用資料庫遷移。
+4. **Dependabot**：每週檢查相依套件更新。
 
 ## Podman
 

@@ -21,6 +21,24 @@ def get_asset(db: Session, symbol: str) -> Asset | None:
     return db.scalar(select(Asset).where(Asset.symbol == normalize_symbol(symbol)))
 
 
+def ensure_asset(db: Session, symbol: str, name: str = "", asset_type: str = "stock") -> Asset:
+    """取得商品，若目錄中沒有就建立並抓取行情（失敗會回滾並拋出 MarketDataError）。"""
+    asset = get_asset(db, symbol)
+    if asset is not None:
+        return asset
+    asset = Asset(symbol=normalize_symbol(symbol), name=name, asset_type=asset_type)
+    db.add(asset)
+    db.commit()
+    try:
+        refresh_prices(db, asset)
+    except Exception:
+        db.rollback()
+        db.delete(asset)
+        db.commit()
+        raise
+    return asset
+
+
 def refresh_prices(db: Session, asset: Asset) -> int:
     result = fetch_history(asset.symbol, FETCH_PERIOD)
     db.execute(delete(PriceBar).where(PriceBar.asset_id == asset.id))
@@ -54,7 +72,8 @@ def _is_stale(asset: Asset) -> bool:
     return datetime.now(UTC) - updated > STALE_AFTER
 
 
-def load_prices(db: Session, asset: Asset, period: str = "1y") -> pd.DataFrame:
+def load_prices(db: Session, asset: Asset, period: str | None = "1y") -> pd.DataFrame:
+    """period=None 時回傳全部快取資料（技術指標需要較長的暖機區間）。"""
     if _is_stale(asset):
         refresh_prices(db, asset)
     rows = db.execute(
@@ -70,10 +89,8 @@ def load_prices(db: Session, asset: Asset, period: str = "1y") -> pd.DataFrame:
         .order_by(PriceBar.date)
     ).all()
     df = pd.DataFrame(rows, columns=["date", "open", "high", "low", "close", "volume"])
-    if df.empty:
-        return df.set_index("date")
     df = df.set_index("date")
-    return df.tail(PERIOD_DAYS.get(period, 252))
+    return df if period is None else df.tail(PERIOD_DAYS.get(period, 252))
 
 
 def load_close(db: Session, asset: Asset, period: str = "1y") -> pd.Series:

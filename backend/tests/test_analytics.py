@@ -9,6 +9,22 @@ def _series(values):
     return pd.Series(values, index=pd.bdate_range("2024-01-01", periods=len(values)).date)
 
 
+def _ohlcv(n=300, seed=0):
+    rng = np.random.default_rng(seed)
+    close = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, n)))
+    idx = pd.bdate_range("2024-01-01", periods=n).date
+    return pd.DataFrame(
+        {
+            "open": close * (1 + rng.normal(0, 0.003, n)),
+            "high": close * 1.01,
+            "low": close * 0.99,
+            "close": close,
+            "volume": rng.integers(1000, 5000, n),
+        },
+        index=idx,
+    )
+
+
 def test_max_drawdown():
     assert analytics.max_drawdown(_series([100, 120, 60, 90])) == pytest.approx(-0.5)
 
@@ -22,17 +38,47 @@ def test_metrics_constant_growth():
 
 
 def test_beta_of_self_is_one():
-    rng = np.random.default_rng(0)
-    close = _series(100 * np.exp(np.cumsum(rng.normal(0, 0.01, 200))))
+    close = _ohlcv()["close"]
     assert analytics.compute_metrics(close, benchmark=close)["beta"] == pytest.approx(1.0)
 
 
 def test_rsi_bounds_and_uptrend():
     r = analytics.rsi(_series(np.arange(1, 50, dtype=float))).dropna()
     assert (r == 100).all()
-    rng = np.random.default_rng(1)
-    r2 = analytics.rsi(_series(100 + np.cumsum(rng.normal(0, 1, 300)))).dropna()
+    r2 = analytics.rsi(_ohlcv()["close"]).dropna()
     assert r2.between(0, 100).all()
+
+
+def test_indicator_ranges():
+    ind = analytics.indicators(_ohlcv()).dropna()
+    assert len(ind) > 200
+    assert ind["k"].between(0, 100).all() and ind["d"].between(0, 100).all()
+    assert ind["willr14"].between(-100, 0).all()
+    assert ind["mfi14"].between(0, 100).all()
+    assert ind["adx14"].between(0, 100).all()
+    assert (ind["atr14"] > 0).all()
+    assert (ind["bb_upper"] >= ind["bb_lower"]).all()
+
+
+def test_kd_uptrend_is_high():
+    n = 60
+    close = np.linspace(100, 160, n)
+    df = pd.DataFrame(
+        {"high": close + 1, "low": close - 1, "close": close},
+        index=pd.bdate_range("2024-01-01", periods=n).date,
+    )
+    k, d = analytics.stochastic_kd(df.high, df.low, df.close)
+    assert k.iloc[-1] > 80 and d.iloc[-1] > 80
+
+
+def test_obv_direction():
+    df = pd.DataFrame({"close": [1, 2, 3, 2.5], "volume": [10, 10, 10, 10]})
+    obv = analytics.indicators(df)["obv"].tolist()
+    assert obv == [0, 10, 20, 10]
+
+
+def test_signals_run():
+    assert isinstance(analytics.signals(analytics.indicators(_ohlcv())), list)
 
 
 def test_compare_correlation():
@@ -40,3 +86,11 @@ def test_compare_correlation():
     records, corr = analytics.compare({"A": a, "B": a * 2})
     assert records[0]["A"] == 100 and records[0]["B"] == 100
     assert corr["A"]["B"] == pytest.approx(1.0)
+
+
+def test_period_and_ytd_change():
+    s = pd.Series(
+        [100.0, 110.0, 121.0], index=pd.to_datetime(["2025-12-31", "2026-01-02", "2026-01-05"]).date
+    )
+    assert analytics.period_change(s, 1) == pytest.approx(0.1)
+    assert analytics.ytd_change(s) == pytest.approx(0.21)

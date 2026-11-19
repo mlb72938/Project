@@ -3,15 +3,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Asset
+from app.models import Asset, User, WatchlistItem
 from app.schemas import AssetCreate, AssetOut, Period, PriceOut
+from app.security import get_current_user
 from app.services import prices
 from app.services.market_data import MarketDataError
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
 
 
-def _to_out(db: Session, asset: Asset) -> AssetOut:
+def to_out(db: Session, asset: Asset) -> AssetOut:
     last, chg = prices.last_change(db, asset)
     out = AssetOut.model_validate(asset)
     out.last_close, out.change_pct = last, chg
@@ -25,51 +26,72 @@ def get_asset_or_404(db: Session, symbol: str) -> Asset:
     return asset
 
 
+def _watch_item(db: Session, user: User, asset: Asset) -> WatchlistItem | None:
+    return db.scalar(
+        select(WatchlistItem).where(
+            WatchlistItem.user_id == user.id, WatchlistItem.asset_id == asset.id
+        )
+    )
+
+
 @router.get("", response_model=list[AssetOut])
-def list_assets(db: Session = Depends(get_db)):
-    assets = db.scalars(select(Asset).order_by(Asset.symbol)).all()
-    return [_to_out(db, a) for a in assets]
+def list_watchlist(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    assets = db.scalars(
+        select(Asset)
+        .join(WatchlistItem)
+        .where(WatchlistItem.user_id == user.id)
+        .order_by(Asset.symbol)
+    ).all()
+    return [to_out(db, a) for a in assets]
 
 
 @router.post("", response_model=AssetOut, status_code=status.HTTP_201_CREATED)
-def create_asset(payload: AssetCreate, db: Session = Depends(get_db)):
-    symbol = prices.normalize_symbol(payload.symbol)
-    if prices.get_asset(db, symbol):
-        raise HTTPException(status.HTTP_409_CONFLICT, f"{symbol} 已在觀察清單中")
-    asset = Asset(symbol=symbol, name=payload.name, asset_type=payload.asset_type)
-    db.add(asset)
-    db.commit()
+def add_to_watchlist(
+    payload: AssetCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     try:
-        prices.refresh_prices(db, asset)
+        asset = prices.ensure_asset(db, payload.symbol, payload.name, payload.asset_type)
     except MarketDataError as exc:
-        db.delete(asset)
-        db.commit()
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
-    return _to_out(db, asset)
+    if _watch_item(db, user, asset):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{asset.symbol} 已在觀察清單中")
+    db.add(WatchlistItem(user_id=user.id, asset_id=asset.id))
+    db.commit()
+    return to_out(db, asset)
 
 
 @router.get("/{symbol}", response_model=AssetOut)
-def get_asset(symbol: str, db: Session = Depends(get_db)):
-    return _to_out(db, get_asset_or_404(db, symbol))
+def get_asset(symbol: str, _: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return to_out(db, get_asset_or_404(db, symbol))
 
 
 @router.delete("/{symbol}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_asset(symbol: str, db: Session = Depends(get_db)):
-    db.delete(get_asset_or_404(db, symbol))
+def remove_from_watchlist(
+    symbol: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    item = _watch_item(db, user, get_asset_or_404(db, symbol))
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{symbol} 不在觀察清單中")
+    db.delete(item)
     db.commit()
 
 
 @router.post("/{symbol}/refresh", response_model=AssetOut)
-def refresh_asset(symbol: str, db: Session = Depends(get_db)):
+def refresh_asset(symbol: str, _: User = Depends(get_current_user), db: Session = Depends(get_db)):
     asset = get_asset_or_404(db, symbol)
     try:
         prices.refresh_prices(db, asset)
     except MarketDataError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
-    return _to_out(db, asset)
+    return to_out(db, asset)
 
 
 @router.get("/{symbol}/prices", response_model=list[PriceOut])
-def get_prices(symbol: str, period: Period = "1y", db: Session = Depends(get_db)):
+def get_prices(
+    symbol: str,
+    period: Period = "1y",
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     df = prices.load_prices(db, get_asset_or_404(db, symbol), period)
     return [{"date": d, **row} for d, row in df.to_dict(orient="index").items()]

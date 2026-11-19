@@ -96,3 +96,32 @@ table.corr td { text-align: center; }
 .badge { font-size: 11px; padding: .1rem .45rem; border-radius: 4px; background: color-mix(in srgb, var(--c2) 20%, transparent); color: var(--c2); }
 .signals { margin: 0 0 1rem; padding: .75rem 1rem .75rem 2rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
 .signals li { margin: .2rem 0; }
+
+/* ---- 登入 ---- */
+.login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
+.login-card {
+  width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: .8rem;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 2rem;
+}
+.login-card label { display: flex; flex-direction: column; gap: .3rem; font-size: 13px; color: var(--muted); }
+.login-card input { color: var(--text); }
+.login-brand { font-size: 1.5rem; font-weight: 700; }
+.login-card p { margin: 0; }
+.segmented.full { display: flex; }
+.segmented.full button { flex: 1; }
+.small-text { font-size: 12px; }
+
+/* ---- 新聞 ---- */
+.news { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+.news li { padding: .65rem 1rem; border-bottom: 1px solid var(--border); }
+.news li:last-child { border-bottom: 0; }
+.news a { color: var(--text); font-weight: 500; }
+.news-meta { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .25rem; font-size: 12px; color: var(--muted); align-items: center; }
+.tag { font-size: 11px; padding: .05rem .4rem; border-radius: 4px; border: 1px solid var(--border); }
+.info { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); padding: .5rem .75rem; border-radius: 6px; }
+
+/* ---- 活動紀錄 ---- */
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: normal; word-break: break-all; max-width: 420px; }
+.method { font-size: 11px; font-weight: 600; padding: .1rem .4rem; border-radius: 4px; background: var(--grid); }
+.m-post { color: var(--c4); } .m-delete { color: var(--up); } .m-patch { color: var(--c2); } .m-get { color: var(--c1); }
+h2 small { font-weight: 400; font-size: 12px; }

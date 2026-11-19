@@ -1,0 +1,182 @@
+import { useEffect, useState } from "react";
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { api, type CrawlRun, type MarketIndicator, type MarketOverview, type News, num, pct, tone } from "../api";
+import NewsList from "../components/NewsList";
+import Sparkline from "../components/Sparkline";
+
+const CATEGORY_LABEL: Record<string, string> = {
+  index: "主要指數",
+  rate: "利率（殖利率 %）",
+  volatility: "波動率",
+  commodity: "原物料",
+  fx: "匯率",
+  crypto: "加密貨幣",
+};
+const NEWS_TABS = [
+  ["market", "市場新聞"],
+  ["industry", "產業趨勢"],
+  ["symbol", "個股新聞"],
+] as const;
+type Horizon = "change_1w" | "change_1m" | "change_3m" | "change_ytd";
+const HORIZONS: Array<[Horizon, string]> = [
+  ["change_1w", "1 週"],
+  ["change_1m", "1 月"],
+  ["change_3m", "3 月"],
+  ["change_ytd", "今年"],
+];
+
+function IndicatorTable({ rows }: { rows: MarketIndicator[] }) {
+  const isRate = rows[0]?.category === "rate";
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>名稱</th><th className="r">最新</th><th className="r">{isRate ? "日變動" : "日漲跌"}</th>
+            <th className="r">1 月</th><th className="r">今年</th><th>30 日走勢</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.symbol}>
+              <td title={r.symbol}>
+                {r.name} {r.data_source === "demo" && <span className="badge">模擬</span>}
+              </td>
+              <td className="r">{num(r.last)}</td>
+              <td className={`r ${tone(r.change_1d)}`}>{pct(r.change_1d)}</td>
+              <td className={`r ${tone(r.change_1m)}`}>{pct(r.change_1m)}</td>
+              <td className={`r ${tone(r.change_ytd)}`}>{pct(r.change_ytd)}</td>
+              <td>{r.spark && <Sparkline data={r.spark} />}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default function Market() {
+  const [ov, setOv] = useState<MarketOverview | null>(null);
+  const [tab, setTab] = useState<string>("market");
+  const [tags, setTags] = useState<Record<string, string[]>>({});
+  const [tag, setTag] = useState("");
+  const [q, setQ] = useState("");
+  const [news, setNews] = useState<News[]>([]);
+  const [horizon, setHorizon] = useState<Horizon>("change_1m");
+  const [runs, setRuns] = useState<CrawlRun[]>([]);
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+
+  const loadOverview = () => {
+    api.overview().then(setOv).catch((e) => setError(e.message));
+    api.newsTags().then(setTags).catch(() => {});
+    api.crawlRuns().then(setRuns).catch(() => {});
+  };
+  useEffect(loadOverview, []);
+
+  useEffect(() => {
+    api.news({ category: tab, tag: tag || undefined, q: q || undefined, limit: 60 }).then(setNews).catch((e) => setError(e.message));
+  }, [tab, tag, q]);
+
+  const triggerCrawl = async () => {
+    setMsg("已送出爬蟲工作，約 1 分鐘後重新整理即可看到最新資料。");
+    await api.crawl().catch((e) => setError(e.message));
+    setTimeout(loadOverview, 30000);
+  };
+
+  const grouped = (ov?.indicators ?? []).reduce<Record<string, MarketIndicator[]>>((acc, r) => {
+    (acc[r.category] ??= []).push(r);
+    return acc;
+  }, {});
+  const sectors = (grouped.sector ?? [])
+    .filter((r) => r[horizon] != null)
+    .map((r) => ({ name: r.name, value: (r[horizon] as number) * 100 }))
+    .sort((a, b) => b.value - a.value);
+  const lastRun = runs[0];
+
+  return (
+    <section>
+      <div className="title-row">
+        <h1>市場概況</h1>
+        <span className="muted">
+          {ov?.updated_at ? `更新於 ${new Date(ov.updated_at).toLocaleString()}` : "尚未抓取資料"}
+        </span>
+        <div className="spacer" />
+        <button onClick={triggerCrawl}>立即更新</button>
+      </div>
+      {msg && <p className="info">{msg}</p>}
+      {error && <p className="error">{error}</p>}
+
+      {ov && ov.highlights.length > 0 && (
+        <ul className="signals">{ov.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
+      )}
+      {ov && ov.indicators.length === 0 && (
+        <p className="muted">爬蟲尚未執行過。按「立即更新」，或等待 crawler 服務自動排程。</p>
+      )}
+
+      <div className="grid2">
+        {Object.keys(CATEGORY_LABEL)
+          .filter((c) => grouped[c]?.length)
+          .map((c) => (
+            <div key={c}>
+              <h2>{CATEGORY_LABEL[c]}</h2>
+              <IndicatorTable rows={grouped[c]} />
+            </div>
+          ))}
+      </div>
+
+      {sectors.length > 0 && (
+        <>
+          <div className="title-row" style={{ marginTop: "1.5rem" }}>
+            <h2 style={{ margin: 0 }}>產業輪動（美股類股 ETF 報酬）</h2>
+            <div className="spacer" />
+            <div className="segmented">
+              {HORIZONS.map(([h, l]) => (
+                <button key={h} className={h === horizon ? "active" : ""} onClick={() => setHorizon(h)}>{l}</button>
+              ))}
+            </div>
+          </div>
+          <div className="chart">
+            <ResponsiveContainer width="100%" height={Math.max(240, sectors.length * 28)}>
+              <BarChart data={sectors} layout="vertical" margin={{ left: 20 }}>
+                <CartesianGrid stroke="var(--grid)" horizontal={false} />
+                <XAxis type="number" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 12 }} />
+                <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 12 }} />
+                <Tooltip formatter={(v) => `${Number(v).toFixed(2)}%`} contentStyle={{ background: "var(--panel)", border: "1px solid var(--border)" }} />
+                <Bar dataKey="value" name="報酬">
+                  {sectors.map((s) => <Cell key={s.name} fill={s.value >= 0 ? "var(--up)" : "var(--down)"} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </>
+      )}
+
+      <h2>新聞與公開資訊</h2>
+      <div className="title-row">
+        <div className="segmented">
+          {NEWS_TABS.map(([k, l]) => (
+            <button key={k} className={k === tab ? "active" : ""} onClick={() => { setTab(k); setTag(""); }}>{l}</button>
+          ))}
+        </div>
+        <select value={tag} onChange={(e) => setTag(e.target.value)}>
+          <option value="">全部標籤</option>
+          {(tags[tab] ?? []).map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        <input className="small" placeholder="搜尋標題" onKeyDown={(e) => e.key === "Enter" && setQ((e.target as HTMLInputElement).value.trim())} />
+        {ov?.news_sentiment != null && (
+          <span className="muted">整體新聞情緒：<b className={tone(ov.news_sentiment)}>{ov.news_sentiment.toFixed(2)}</b></span>
+        )}
+      </div>
+      <NewsList items={news} />
+
+      {lastRun && (
+        <p className="muted small-text">
+          最近爬蟲：{lastRun.job} · {lastRun.status === "success" ? "成功" : lastRun.status === "failed" ? "失敗" : "執行中"} ·
+          {" "}{new Date(lastRun.started_at).toLocaleString()} · 新增 {lastRun.items} 筆
+          {lastRun.error && ` · ${lastRun.error.slice(0, 120)}`}
+        </p>
+      )}
+    </section>
+  );
+}
