@@ -227,6 +227,34 @@ class EtfProfile(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class TwEtfInfo(Base):
+    """台股 ETF 官方資料（TWSE OpenAPI、ETF e添富、MIS 淨值、ETF 分配收益），上市與上櫃皆有。"""
+
+    __tablename__ = "tw_etf_info"
+
+    code: Mapped[str] = mapped_column(String(10), primary_key=True)  # 0050、00679B
+    symbol: Mapped[str] = mapped_column(String(20), index=True)  # 0050.TW、00679B.TWO
+    market: Mapped[str] = mapped_column(String(10), default="")  # TWSE / TPEx
+    name: Mapped[str] = mapped_column(String(200), default="")
+    category: Mapped[str] = mapped_column(String(100), default="")  # 官方「基金類型」
+    index_name: Mapped[str] = mapped_column(String(200), default="")
+    issuer: Mapped[str] = mapped_column(String(200), default="")
+    manager: Mapped[str] = mapped_column(String(100), default="")
+    inception_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    listing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    has_foreign: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    units: Mapped[float | None] = mapped_column(Float, nullable=True)  # 已發行受益權單位數
+    nav: Mapped[float | None] = mapped_column(Float, nullable=True)  # 前一營業日淨值
+    nav_estimate: Mapped[float | None] = mapped_column(Float, nullable=True)  # 盤中預估淨值
+    price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    premium_pct: Mapped[float | None] = mapped_column(Float, nullable=True)  # 折溢價（%）
+    quote_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    aum: Mapped[float | None] = mapped_column(Float, nullable=True)  # 規模（新台幣）= 單位數 × 淨值
+    holders: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 受益人數
+    dividends: Mapped[list] = mapped_column(JSON, default=list)  # [{ex_date, pay_date, amount}]
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Alert(Base):
     """Alertmanager 送來的告警（firing / resolved）"""
 

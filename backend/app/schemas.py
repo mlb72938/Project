@@ -495,6 +495,41 @@ class EtfHolding(BaseModel):
     weight: float
 
 
+class TwDividend(BaseModel):
+    ex_date: str
+    pay_date: str | None = None
+    amount: float | None = None
+
+
+class TwEtfOut(BaseModel):
+    """台股 ETF 官方資料（TWSE / TPEx）"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    code: str
+    name: str
+    market: str
+    category: str
+    index_name: str
+    issuer: str
+    manager: str
+    inception_date: date | None
+    listing_date: date | None
+    has_foreign: bool | None
+    units: float | None
+    nav: float | None
+    nav_estimate: float | None
+    price: float | None
+    premium_pct: float | None
+    quote_date: date | None
+    aum: float | None
+    holders: int | None
+    dividends: list[TwDividend]
+    dividend_12m: float | None = None
+    dividend_yield: float | None = None
+    fetched_at: datetime
+
+
 class EtfProfileOut(BaseModel):
     symbol: str
     name: str
@@ -511,6 +546,7 @@ class EtfProfileOut(BaseModel):
     top10_weight: float | None
     top1_weight: float | None
     hhi_top10: float | None
+    tw: TwEtfOut | None = None
 
 
 class EtfCompareIn(BaseModel):

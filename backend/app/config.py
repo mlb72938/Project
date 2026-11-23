@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     news_retention_days: int = 30
     crawler_user_agent: str = "FinAnalyzerBot/0.1 (educational project)"
     etf_refresh_hours: int = 24
+    # 台股 ETF 官方資料（淨值、折溢價、受益人數、配息）的更新間隔
+    tw_etf_refresh_hours: int = 6
 
     # 版本（Docker build 時以 build-arg 寫入）
     app_version: str = "dev"
