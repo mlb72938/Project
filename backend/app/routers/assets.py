@@ -7,7 +7,7 @@ from app.models import Asset, User, WatchlistItem
 from app.schemas import AssetCreate, AssetOut, Period, PriceOut
 from app.security import get_current_user
 from app.services import prices
-from app.services.market_data import MarketDataError
+from app.services.market_data import MarketDataError, SymbolNotFound
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
 
@@ -19,8 +19,20 @@ def to_out(db: Session, asset: Asset) -> AssetOut:
     return out
 
 
+def ensure_asset_http(
+    db: Session, symbol: str, name: str = "", asset_type: str | None = None
+) -> Asset:
+    """prices.ensure_asset，並把錯誤轉成 HTTP：查無代號 404、資料來源錯誤 502。"""
+    try:
+        return prices.ensure_asset(db, symbol, name, asset_type)
+    except SymbolNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except MarketDataError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"資料來源暫時無法連線：{exc}") from exc
+
+
 def get_asset_or_404(db: Session, symbol: str) -> Asset:
-    asset = prices.get_asset(db, symbol)
+    asset = prices.find_asset(db, symbol)
     if asset is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"找不到商品 {symbol}，請先加入觀察清單")
     return asset
@@ -49,10 +61,7 @@ def list_watchlist(user: User = Depends(get_current_user), db: Session = Depends
 def add_to_watchlist(
     payload: AssetCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
-    try:
-        asset = prices.ensure_asset(db, payload.symbol, payload.name, payload.asset_type)
-    except MarketDataError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    asset = ensure_asset_http(db, payload.symbol, payload.name, payload.asset_type)
     if _watch_item(db, user, asset):
         raise HTTPException(status.HTTP_409_CONFLICT, f"{asset.symbol} 已在觀察清單中")
     db.add(WatchlistItem(user_id=user.id, asset_id=asset.id))

@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-AssetType = Literal["stock", "etf", "crypto", "fund", "index", "other"]
+AssetType = Literal["stock", "etf", "crypto", "fund", "index", "fx", "futures", "other"]
 Period = Literal["3mo", "6mo", "1y", "2y", "5y"]
 
 
@@ -61,9 +61,10 @@ class AuditLogOut(BaseModel):
 
 # ---------- 商品 / 行情 ----------
 class AssetCreate(BaseModel):
-    symbol: str = Field(min_length=1, max_length=20, examples=["AAPL", "2330.TW", "BTC-USD"])
+    symbol: str = Field(min_length=1, max_length=20, examples=["AAPL", "2330", "BTC-USD"])
     name: str = ""
-    asset_type: AssetType = "stock"
+    # 選填：類型由資料來源自動判斷，只有判斷不出來時才採用這個值
+    asset_type: AssetType | None = None
 
 
 class AssetOut(BaseModel):
@@ -73,6 +74,9 @@ class AssetOut(BaseModel):
     symbol: str
     name: str
     asset_type: str
+    asset_subtype: str = ""
+    exchange: str = ""
+    type_source: str = "user"
     currency: str
     data_source: str
     created_at: datetime
