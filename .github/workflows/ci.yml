@@ -31,7 +31,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://finapp:finapp@localhost:5432/finapp_test
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v4
+      - uses: astral-sh/setup-uv@v7
         with:
           version: "0.9.5"
           enable-cache: true
