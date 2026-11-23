@@ -8,8 +8,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.crawler import feeds, market, sentiment
-from app.models import Asset, CrawlRun, NewsArticle, WatchlistItem
+from app.crawler import etf, feeds, market, sentiment
+from app.models import Asset, CrawlRun, EtfProfile, NewsArticle, WatchlistItem
 
 logger = logging.getLogger(__name__)
 
@@ -129,8 +129,32 @@ def watched_assets(db: Session) -> list[Asset]:
     )
 
 
+def refresh_etf_profiles(db: Session) -> CrawlRun:
+    """更新觀察清單中的 ETF 與已知 ETF 的成分股（超過 etf_refresh_hours 才重抓）"""
+
+    def work() -> int:
+        symbols = {a.symbol for a in watched_assets(db) if a.asset_type == "etf"}
+        symbols |= {p.symbol for p in db.scalars(select(EtfProfile)) if p.holdings}
+        n = 0
+        for sym in sorted(symbols)[:40]:
+            try:
+                etf.get_profile(db, sym)
+                n += 1
+            except Exception as exc:
+                db.rollback()
+                logger.warning("ETF %s 更新失敗：%s", sym, exc)
+        return n
+
+    return _run(db, "etf_profiles", work)
+
+
 def run_all(db: Session) -> list[CrawlRun]:
-    runs = [refresh_market_overview(db), crawl_market_news(db), crawl_industry_news(db)]
+    runs = [
+        refresh_market_overview(db),
+        crawl_market_news(db),
+        crawl_industry_news(db),
+        refresh_etf_profiles(db),
+    ]
     for asset in watched_assets(db)[:30]:
         clean_name = asset.name.replace("(Demo)", "").strip()
         runs.append(crawl_symbol_news(db, asset.symbol, clean_name))

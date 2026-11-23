@@ -63,32 +63,88 @@ jobs:
       - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
       - run: npm run build
 
-  compose-smoke:
-    name: Docker Compose smoke test
+  infra:
+    name: Infra config (compose / Caddy / Prometheus / Alertmanager / scripts)
     runs-on: ubuntu-24.04
-    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose files
+        run: |
+          docker compose config -q
+          docker compose --profile monitoring config -q
+      - name: Prometheus config + alert rule unit tests
+        run: |
+          docker run --rm -v "$PWD/deploy/prometheus:/etc/prometheus" --entrypoint promtool \
+            prom/prometheus:v2.55.1 check config /etc/prometheus/prometheus.yml
+          docker run --rm -v "$PWD/deploy/prometheus:/etc/prometheus" -w /etc/prometheus --entrypoint promtool \
+            prom/prometheus:v2.55.1 test rules alerts.test.yml
+      - name: Alertmanager config
+        run: |
+          docker run --rm -v "$PWD/deploy/alertmanager:/cfg" --entrypoint amtool \
+            prom/alertmanager:v0.27.0 check-config /cfg/alertmanager.yml
+      - name: Caddyfile
+        run: |
+          docker run --rm -v "$PWD/deploy/caddy:/cfg" caddy:2.8.4-alpine \
+            caddy validate --config /cfg/Caddyfile --adapter caddyfile
+      - name: Grafana dashboards are valid JSON
+        run: for f in deploy/grafana/dashboards/*.json; do jq empty "$f"; done
+      - name: Shell scripts
+        run: shellcheck scripts/*.sh
+
+  compose-smoke:
+    name: Full stack smoke test (HTTPS + monitoring + alert pipeline)
+    runs-on: ubuntu-24.04
+    needs: [backend, frontend, infra]
     env:
       MARKET_DATA_PROVIDER: demo
+      PUBLIC_URL: https://localhost
+      ALERT_WEBHOOK_TOKEN: ci-alert-token
+      APP_VERSION: ci
+      GIT_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - name: Build & start stack
-        run: docker compose up -d --build --wait --wait-timeout 180
-      - name: Health check through nginx
-        run: curl -fsS http://localhost:8080/api/health
+        run: docker compose --profile monitoring up -d --build --wait --wait-timeout 240
+      - name: Smoke test through Caddy (HTTPS)
+        run: ./scripts/smoke.sh https://localhost
+      - name: HTTP redirects to HTTPS
+        run: test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" = "308"
       - name: Register, add asset & analyze
         run: |
-          TOKEN=$(curl -fsS -X POST http://localhost:8080/api/auth/register \
-            -H 'Content-Type: application/json' \
+          B=https://localhost
+          TOKEN=$(curl -fsSk -X POST $B/api/auth/register -H 'Content-Type: application/json' \
             -d '{"username":"ci-user","password":"ci-password-123"}' | jq -r .access_token)
+          echo "AUTH=Authorization: Bearer $TOKEN" >> "$GITHUB_ENV"
           AUTH="Authorization: Bearer $TOKEN"
-          curl -fsS -X POST http://localhost:8080/api/assets -H "$AUTH" \
-            -H 'Content-Type: application/json' -d '{"symbol":"SPY","asset_type":"etf"}'
-          curl -fsS "http://localhost:8080/api/analysis/SPY?period=6mo" -H "$AUTH" > /dev/null
-          curl -fsS http://localhost:8080/api/audit/me -H "$AUTH" | jq -e 'length > 0'
+          curl -fsSk -X POST $B/api/assets -H "$AUTH" -H 'Content-Type: application/json' \
+            -d '{"symbol":"SPY","asset_type":"etf"}'
+          curl -fsSk "$B/api/analysis/SPY/rating" -H "$AUTH" | jq -e '.score >= 0'
+          curl -fsSk "$B/api/etf/SPY" -H "$AUTH" | jq -e '.holdings | length > 0'
+          curl -fsSk $B/api/audit/me -H "$AUTH" | jq -e 'length > 0'
           docker compose ps crawler --format '{{.State}}' | grep -q running
+      - name: Prometheus scrapes backend
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS 'http://localhost:9090/api/v1/query?query=up{job="backend"}' \
+               | jq -e '.data.result[0].value[1] == "1"' >/dev/null; then echo ok; exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - name: Alert pipeline end-to-end (Alertmanager → backend)
+        run: |
+          curl -fsS -X POST http://localhost:9093/api/v2/alerts -H 'Content-Type: application/json' -d \
+            '[{"labels":{"alertname":"CISmokeTest","severity":"warning"},"annotations":{"summary":"CI 測試告警"}}]'
+          for i in $(seq 1 30); do
+            if curl -fsSk https://localhost/api/ops/alerts -H "$AUTH" \
+               | jq -e 'map(.name) | index("CISmokeTest")' >/dev/null; then echo received; exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - name: Grafana is served under /grafana
+        run: curl -fsSk https://localhost/grafana/api/health | jq -e '.database == "ok"'
       - name: Logs on failure
         if: failure()
-        run: docker compose logs
+        run: docker compose --profile monitoring logs --tail=200
       - name: Tear down
         if: always()
-        run: docker compose down -v
+        run: docker compose --profile monitoring down -v

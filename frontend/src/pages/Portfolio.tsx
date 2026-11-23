@@ -1,8 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { Link } from "react-router-dom";
-import { api, type PortfolioSummary, num, pct, tone } from "../api";
-import { AnimatedNumber, SkeletonCards } from "../components/motion";
+import { api, type Lookthrough, type PortfolioSummary, num, pct, tone } from "../api";
+import { AnimatedNumber, GrowBar, SkeletonCards } from "../components/motion";
 
 const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)", "var(--c7)", "var(--c8)"];
 
@@ -12,7 +12,11 @@ export default function Portfolio() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const load = () => api.portfolio().then(setData).catch((e) => setError(e.message));
+  const [lt, setLt] = useState<Lookthrough | null>(null);
+  const load = () => {
+    api.lookthrough().then(setLt).catch(() => setLt(null));
+    return api.portfolio().then(setData).catch((e) => setError(e.message));
+  };
   useEffect(() => {
     load();
   }, []);
@@ -114,6 +118,31 @@ export default function Portfolio() {
                 </PieChart>
               </ResponsiveContainer>
             </div>
+          </div>
+        </>
+      )}
+      {lt && lt.etf_value > 0 && (
+        <>
+          <h2>穿透分析：實際持有的成分股</h2>
+          <p className="muted small-text">
+            把持有的 ETF 依前十大持股拆開，與直接持股合併計算。ETF 占組合 {pct(lt.etf_value / lt.total_value, 0)}。
+            {lt.overlaps.length > 0 && <> 重複持有：<b>{lt.overlaps.join("、")}</b>（同時透過多個來源持有）。</>}
+          </p>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>標的</th><th>名稱</th><th className="r">實際市值</th><th className="r">占組合</th><th>來源</th></tr></thead>
+              <tbody className="stagger-rows">
+                {lt.exposures.slice(0, 15).map((e) => (
+                  <tr key={e.symbol}>
+                    <td className="mono">{e.symbol}</td>
+                    <td className="muted">{e.name}</td>
+                    <td className="r">{num(e.value, 0)}</td>
+                    <td className="r weight-cell">{pct(e.weight, 1)}<GrowBar value={e.weight} max={lt.exposures[0]?.weight || 1} /></td>
+                    <td className="small-text">{Object.entries(e.via).map(([k, v]) => `${k} ${pct(v / e.value, 0)}`).join("、")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </>
       )}

@@ -98,10 +98,13 @@ export interface PortfolioSummary {
   holdings: Holding[];
 }
 
+export type RiskProfile = "conservative" | "balanced" | "aggressive";
+
 export interface User {
   id: number;
   username: string;
   email: string;
+  risk_profile: RiskProfile;
   created_at: string;
   last_login_at: string | null;
 }
@@ -276,8 +279,30 @@ export interface RiskResult {
   rolling: Array<{ date: string; close: number | null; vol: number | null; sharpe: number | null; drawdown: number | null; beta?: number | null }>;
 }
 
+export interface Scenario {
+  horizon: string;
+  bear: number;
+  base: number;
+  bull: number;
+  band_pct: number;
+  prob_up: number | null;
+  median_return: number | null;
+  samples: number;
+}
+
+export interface CheckItem {
+  label: string;
+  ok: boolean | null;
+}
+
 export interface RatingResult {
   symbol: string;
+  benchmark: string | null;
+  confidence: { value: number; level: string; notes: string[] };
+  scenarios: Scenario[];
+  suitability: { profile: string; rr: string | null; suitable: boolean | null; max_weight: number; message: string };
+  checklist: { entry: CheckItem[]; exit: CheckItem[]; entry_passed: number; entry_known: number; exit_triggered: string[] };
+  history: Array<{ date: string; score: number; close: number }>;
   score: number;
   rating: string;
   rating_code: "strong_bull" | "bull" | "neutral" | "bear" | "strong_bear";
@@ -335,6 +360,80 @@ export interface OptimizeResult {
   advice: string[];
 }
 
+export interface VersionInfo {
+  version: string;
+  git_sha: string;
+  uptime_seconds: number;
+}
+
+export interface AlertItem {
+  id: number;
+  name: string;
+  severity: string;
+  status: string;
+  summary: string;
+  description: string;
+  labels: Record<string, string>;
+  starts_at: string | null;
+  ends_at: string | null;
+  received_at: string;
+}
+
+export interface SystemStatus {
+  version: string;
+  git_sha: string;
+  uptime_seconds: number;
+  db_latency_ms: number;
+  market_data_provider: string;
+  crawl_jobs: Array<{ job: string; last_status: string | null; last_run: string | null; last_success: string | null; error: string }>;
+  active_alerts: AlertItem[];
+  notifications: string[];
+  grafana_url: string;
+}
+
+export interface EtfHolding {
+  symbol: string;
+  name: string;
+  weight: number;
+}
+
+export interface EtfProfile {
+  symbol: string;
+  name: string;
+  family: string;
+  category: string;
+  expense_ratio: number | null;
+  total_assets: number | null;
+  turnover: number | null;
+  holdings: EtfHolding[];
+  sector_weights: Record<string, number>;
+  asset_classes: Record<string, number>;
+  data_source: string;
+  fetched_at: string;
+  top10_weight: number | null;
+  top1_weight: number | null;
+  hhi_top10: number | null;
+}
+
+export interface EtfCompare {
+  symbols: string[];
+  period: Period;
+  profiles: EtfProfile[];
+  overlap: Record<string, Record<string, number>>;
+  holdings: Array<{ symbol: string; name: string; weights: Record<string, number>; count: number }>;
+  sectors: Array<Record<string, number | string>>;
+  metrics: Record<string, Metrics>;
+  normalized: Array<Record<string, number | string>>;
+  correlation: Record<string, Record<string, number>>;
+}
+
+export interface Lookthrough {
+  total_value: number;
+  etf_value: number;
+  exposures: Array<{ symbol: string; name: string; value: number; weight: number; via: Record<string, number> }>;
+  overlaps: string[];
+}
+
 const qs = (params: Record<string, string | number | undefined>) => {
   const p = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => v !== undefined && v !== "" && p.set(k, String(v)));
@@ -348,6 +447,16 @@ export const api = {
   login: (username: string, password: string) =>
     request<TokenOut>("/api/auth/login", json("POST", { username, password })),
   me: () => request<User>("/api/auth/me"),
+  updateMe: (patch: Partial<Pick<User, "email" | "risk_profile">>) => request<User>("/api/auth/me", json("PATCH", patch)),
+  version: () => request<VersionInfo>("/api/version"),
+  systemStatus: () => request<SystemStatus>("/api/ops/status"),
+  alerts: (days = 7) => request<AlertItem[]>(`/api/ops/alerts?days=${days}`),
+  etf: (symbol: string, refresh = false) =>
+    request<EtfProfile>(`/api/etf/${encodeURIComponent(symbol)}${refresh ? "?refresh=true" : ""}`),
+  etfCompare: (symbols: string[], period: Period) => request<EtfCompare>("/api/etf/compare", json("POST", { symbols, period })),
+  etfHolders: (stock: string) =>
+    request<Array<{ etf: string; name: string; weight: number }>>(`/api/etf/holders/${encodeURIComponent(stock)}`),
+  lookthrough: () => request<Lookthrough>("/api/portfolio/lookthrough"),
   myActivity: (method?: string) => request<AuditEntry[]>(`/api/audit/me${qs({ limit: 200, method })}`),
   overview: () => request<MarketOverview>("/api/market/overview"),
   news: (params: { category?: string; tag?: string; q?: string; limit?: number }) =>

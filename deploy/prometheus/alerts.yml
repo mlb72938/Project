@@ -1,0 +1,95 @@
+groups:
+  - name: availability
+    rules:
+      - alert: BackendDown
+        expr: up{job="backend"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "後端 API 無回應"
+          description: "Prometheus 已 1 分鐘無法抓取 backend:8000/metrics。請檢查 docker compose ps / logs backend。"
+
+      - alert: TargetDown
+        expr: up{job!="backend"} == 0
+        for: 3m
+        labels: { severity: warning }
+        annotations:
+          summary: "監控目標 {{ $labels.job }} 無法連線"
+          description: "{{ $labels.instance }} 已 3 分鐘沒有回應。"
+
+      - alert: DatabaseDown
+        expr: finapp_db_up == 0 or pg_up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "資料庫無法連線"
+          description: "後端或 postgres-exporter 回報 PostgreSQL 無法連線。"
+
+  - name: api
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(finapp_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(finapp_http_requests_total[5m])), 0.001) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "API 5xx 錯誤率過高"
+          description: "近 5 分鐘 5xx 比例 {{ $value | humanizePercentage }}（門檻 5%）。"
+
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(finapp_http_request_duration_seconds_bucket{route!~"/api/portfolio/optimize|/api/market/crawl|/api/etf/compare"}[5m]))
+          ) > 2
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "API 回應變慢"
+          description: "p95 延遲 {{ $value | humanizeDuration }}（門檻 2 秒，已排除最佳化等重運算端點）。"
+
+  - name: crawler
+    rules:
+      - alert: CrawlerStale
+        expr: finapp_crawl_last_success_age_seconds > 3 * 3600
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "爬蟲 {{ $labels.job }} 超過 3 小時沒有成功"
+          description: "距上次成功 {{ $value | humanizeDuration }}。檢查 make crawler-logs 與網路連線。"
+
+      - alert: CrawlerFailing
+        expr: finapp_crawl_failures_24h >= 6
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "爬蟲 {{ $labels.job }} 近 24 小時失敗 {{ $value }} 次"
+          description: "來源網站可能變更格式或封鎖請求。"
+
+  - name: host
+    rules:
+      - alert: HostHighCpu
+        expr: 100 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100 > 90
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "VM CPU 使用率過高"
+          description: "CPU 使用率 {{ $value | printf \"%.0f\" }}%，已持續 10 分鐘。"
+
+      - alert: HostLowMemory
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "VM 可用記憶體不足 10%"
+          description: "可用比例 {{ $value | humanizePercentage }}。"
+
+      - alert: HostDiskAlmostFull
+        expr: |
+          node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs",mountpoint="/"}
+            / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs",mountpoint="/"} < 0.10
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "VM 根目錄磁碟剩餘不到 10%"
+          description: "剩餘 {{ $value | humanizePercentage }}。可執行 docker system prune 清除舊映像。"

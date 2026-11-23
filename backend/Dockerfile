@@ -15,6 +15,11 @@ WORKDIR /app
 COPY pyproject.toml uv.lock* ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --no-dev --no-install-project
 
+ARG APP_VERSION=dev
+ARG GIT_SHA=local
+ENV APP_VERSION=$APP_VERSION     GIT_SHA=$GIT_SHA
+LABEL org.opencontainers.image.title="fin-analyzer-backend"       org.opencontainers.image.version=$APP_VERSION       org.opencontainers.image.revision=$GIT_SHA       org.opencontainers.image.source="https://github.com/mlb72938/Project"
+
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app

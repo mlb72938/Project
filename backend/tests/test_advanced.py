@@ -56,7 +56,8 @@ def test_rating_uptrend_beats_downtrend():
     r_up = rating.build_rating(up, 0.0, None, [])
     r_down = rating.build_rating(down, 0.0, None, [])
     assert r_up["score"] > 60 > 40 > r_down["score"]
-    assert set(r_up["missing"]) == {"估值", "新聞情緒"}  # 缺資料的面向被排除
+    expected_missing = {"估值", "基本面品質", "新聞情緒", "相對強弱"}
+    assert set(r_up["missing"]) == expected_missing  # 缺資料的面向被排除
     assert sum(f["weight"] for f in r_up["factors"]) == pytest.approx(1.0, abs=1e-2)
     assert [h["key"] for h in r_up["horizons"]] == ["short", "mid", "long"]
     plan = r_up["plan"]
@@ -144,10 +145,17 @@ def test_api_risk_rating_optimize(client):
     assert {f["key"] for f in rt["factors"]} == {
         "trend",
         "momentum",
+        "relative",
         "risk",
         "valuation",
+        "fundamental",
         "sentiment",
     }
+    assert rt["benchmark"] == "^GSPC" and rt["confidence"]["level"] in {"高", "中", "低"}
+    assert [x["horizon"] for x in rt["scenarios"]] == ["1 個月", "3 個月", "1 年"]
+    assert rt["scenarios"][0]["bear"] < rt["scenarios"][0]["base"] < rt["scenarios"][0]["bull"]
+    assert rt["suitability"]["profile"] == "穩健型" and len(rt["checklist"]["entry"]) == 6
+    assert len(rt["history"]) >= 40
 
     assert client.post("/api/portfolio/optimize", json={}).status_code == 422  # 無持倉
     for sym, q in (("AAPL", 10), ("MSFT", 5), ("TLT", 20)):

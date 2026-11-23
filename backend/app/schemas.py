@@ -19,14 +19,23 @@ class LoginIn(BaseModel):
     password: str = Field(max_length=72)
 
 
+RiskProfile = Literal["conservative", "balanced", "aggressive"]
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     username: str
     email: str
+    risk_profile: str
     created_at: datetime
     last_login_at: datetime | None
+
+
+class UserUpdate(BaseModel):
+    email: str | None = Field(default=None, max_length=200)
+    risk_profile: RiskProfile | None = None
 
 
 class TokenOut(BaseModel):
@@ -323,11 +332,61 @@ class TradePlan(BaseModel):
     target_price: float | None
 
 
+class Confidence(BaseModel):
+    value: float
+    level: str
+    notes: list[str]
+
+
+class Scenario(BaseModel):
+    horizon: str
+    bear: float
+    base: float
+    bull: float
+    band_pct: float
+    prob_up: float | None
+    median_return: float | None
+    samples: int
+
+
+class Suitability(BaseModel):
+    profile: str
+    rr: str | None
+    suitable: bool | None
+    max_weight: float
+    message: str
+
+
+class CheckItem(BaseModel):
+    label: str
+    ok: bool | None
+
+
+class Checklist(BaseModel):
+    entry: list[CheckItem]
+    exit: list[CheckItem]
+    entry_passed: int
+    entry_known: int
+    exit_triggered: list[str]
+
+
+class ScorePoint(BaseModel):
+    date: date
+    score: float
+    close: float
+
+
 class RatingOut(BaseModel):
     symbol: str
     score: float
     rating: str
     rating_code: str
+    confidence: Confidence
+    scenarios: list[Scenario]
+    suitability: Suitability
+    checklist: Checklist
+    history: list[ScorePoint]
+    benchmark: str | None = None
     factors: list[RatingFactor]
     horizons: list[HorizonAdvice]
     strengths: list[str]
@@ -381,3 +440,102 @@ class OptimizeOut(BaseModel):
     backtest: list[dict]
     correlation: dict[str, dict[str, float]]
     advice: list[str]
+
+
+# ---------- 營運 / 版本 / 告警 ----------
+class VersionOut(BaseModel):
+    version: str
+    git_sha: str
+    uptime_seconds: int
+
+
+class AlertOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    severity: str
+    status: str
+    summary: str
+    description: str
+    labels: dict
+    starts_at: datetime | None
+    ends_at: datetime | None
+    received_at: datetime
+
+
+class CrawlJobStatus(BaseModel):
+    job: str
+    last_status: str | None
+    last_run: datetime | None
+    last_success: datetime | None
+    error: str
+
+
+class SystemStatus(BaseModel):
+    version: str
+    git_sha: str
+    uptime_seconds: int
+    db_latency_ms: float
+    market_data_provider: str
+    crawl_jobs: list[CrawlJobStatus]
+    active_alerts: list[AlertOut]
+    notifications: list[str]
+    grafana_url: str
+
+
+# ---------- ETF ----------
+class EtfHolding(BaseModel):
+    symbol: str
+    name: str
+    weight: float
+
+
+class EtfProfileOut(BaseModel):
+    symbol: str
+    name: str
+    family: str
+    category: str
+    expense_ratio: float | None
+    total_assets: float | None
+    turnover: float | None
+    holdings: list[EtfHolding]
+    sector_weights: dict[str, float]
+    asset_classes: dict[str, float]
+    data_source: str
+    fetched_at: datetime
+    top10_weight: float | None
+    top1_weight: float | None
+    hhi_top10: float | None
+
+
+class EtfCompareIn(BaseModel):
+    symbols: list[str] = Field(min_length=2, max_length=5)
+    period: Period = "1y"
+
+
+class EtfCompareOut(BaseModel):
+    symbols: list[str]
+    period: str
+    profiles: list[EtfProfileOut]
+    overlap: dict[str, dict[str, float]]
+    holdings: list[dict]
+    sectors: list[dict]
+    metrics: dict[str, Metrics]
+    normalized: list[dict]
+    correlation: dict[str, dict[str, float]]
+
+
+class Exposure(BaseModel):
+    symbol: str
+    name: str
+    value: float
+    weight: float
+    via: dict[str, float]
+
+
+class LookthroughOut(BaseModel):
+    total_value: float
+    etf_value: float
+    exposures: list[Exposure]
+    overlaps: list[str]

@@ -1,0 +1,105 @@
+from app.config import get_settings
+
+
+def test_version_and_metrics(client):
+    v = client.get("/api/version").json()
+    assert v["version"] == "dev" and "uptime_seconds" in v
+    client.get("/api/assets")
+    m = client.get("/metrics")
+    assert m.status_code == 200
+    body = m.text
+    assert 'finapp_http_requests_total{method="GET",route="/api/assets",status="200"}' in body
+    assert "finapp_db_up 1.0" in body and "finapp_build_info" in body
+
+
+def test_alert_webhook_requires_token_and_stores(client, monkeypatch):
+    payload = {
+        "status": "firing",
+        "alerts": [
+            {
+                "status": "firing",
+                "fingerprint": "abc123",
+                "labels": {"alertname": "BackendDown", "severity": "critical"},
+                "annotations": {"summary": "後端無回應", "description": "up == 0 超過 1 分鐘"},
+                "startsAt": "2026-11-20T10:00:00Z",
+                "endsAt": "0001-01-01T00:00:00Z",
+            }
+        ],
+    }
+    assert client.post("/api/ops/alerts", json=payload).status_code == 401  # 未設定 token
+    monkeypatch.setattr(get_settings(), "alert_webhook_token", "s3cret")
+    assert (
+        client.post(
+            "/api/ops/alerts", json=payload, headers={"Authorization": "Bearer wrong"}
+        ).status_code
+        == 401
+    )
+    r = client.post("/api/ops/alerts", json=payload, headers={"Authorization": "Bearer s3cret"})
+    assert r.status_code == 202 and r.json()["received"] == 1
+
+    st = client.get("/api/ops/status").json()
+    assert [a["name"] for a in st["active_alerts"]] == ["BackendDown"]
+    # 收到 resolved 後就不再列為觸發中
+    payload["alerts"][0]["status"] = "resolved"
+    client.post("/api/ops/alerts", json=payload, headers={"Authorization": "Bearer s3cret"})
+    assert client.get("/api/ops/status").json()["active_alerts"] == []
+    assert len(client.get("/api/ops/alerts").json()) == 2
+
+
+def test_etf_profile_compare_and_holders(client):
+    p = client.get("/api/etf/SPY").json()
+    assert p["data_source"] == "demo" and len(p["holdings"]) == 10
+    assert 0 < p["top10_weight"] <= 1 and p["sector_weights"]
+
+    r = client.post(
+        "/api/etf/compare", json={"symbols": ["SPY", "QQQ", "0050.TW"], "period": "6mo"}
+    )
+    assert r.status_code == 200, r.text
+    c = r.json()
+    ov = c["overlap"]
+    assert ov["SPY"]["QQQ"] == ov["QQQ"]["SPY"] and 0 <= ov["SPY"]["QQQ"] <= 1
+    assert ov["SPY"]["SPY"] == p["top10_weight"]
+    assert c["holdings"][0]["count"] >= 1 and c["sectors"] and len(c["metrics"]) == 3
+
+    some_stock = p["holdings"][0]["symbol"]
+    holders = client.get(f"/api/etf/holders/{some_stock}").json()
+    assert any(h["etf"] == "SPY" for h in holders)
+
+
+def test_lookthrough(client):
+    client.post("/api/portfolio/holdings", json={"symbol": "SPY", "quantity": 10, "avg_cost": 100})
+    lt = client.get("/api/portfolio/lookthrough").json()
+    assert lt["etf_value"] == lt["total_value"] > 0
+    assert abs(sum(e["weight"] for e in lt["exposures"]) - 1) < 1e-6
+    assert any(e["symbol"].startswith("其他") for e in lt["exposures"])
+
+
+def test_risk_profile_update_affects_suitability(client):
+    assert client.get("/api/auth/me").json()["risk_profile"] == "balanced"
+    r = client.patch("/api/auth/me", json={"risk_profile": "conservative"})
+    assert r.json()["risk_profile"] == "conservative"
+    assert client.patch("/api/auth/me", json={"risk_profile": "yolo"}).status_code == 422
+    client.post("/api/assets", json={"symbol": "TSLA"})
+    s = client.get("/api/analysis/TSLA/rating").json()["suitability"]
+    assert s["profile"] == "保守型" and s["max_weight"] <= 0.05
+
+
+def test_stock_is_not_treated_as_etf(client, monkeypatch):
+    """yfinance 對一般股票丟出 No Fund data found：必須判定為非 ETF，不可用模擬資料填補。"""
+    import types
+
+    import yfinance as yf
+
+    class FakeFunds:
+        @property
+        def top_holdings(self):
+            raise Exception("2330.TW: No Fund data found.")
+
+    fake = types.SimpleNamespace(info={}, funds_data=FakeFunds())
+    monkeypatch.setattr(yf, "Ticker", lambda s: fake)
+    monkeypatch.setattr(get_settings(), "market_data_provider", "yfinance")
+    monkeypatch.setattr(get_settings(), "fallback_to_demo", True)
+    assert client.get("/api/etf/2330.TW").status_code == 404
+
+    fake.info = {"quoteType": "EQUITY"}
+    assert client.get("/api/etf/AAPL").status_code == 404

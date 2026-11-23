@@ -63,14 +63,15 @@
 - 系統會自動產生文字訊號，例如均線、MACD、KD 的黃金或死亡交叉，ADX 判斷的趨勢強弱，以及 RSI、威廉、CCI、MFI 的超買超賣。
 
 ### 綜合評價（個股頁「綜合評價」分頁）
-- **五大面向評分**：趨勢、動能、風險、估值（分析師）、新聞情緒，各自換算成 0–100 分後加權。
-  - 缺少資料的面向會自動排除，例如 ETF 沒有分析師資料；排除後權重重新分配，不會用模擬資料填補。
-- **依投資期間給建議**：短線、中期、長期使用不同權重。短線偏重動能，長期偏重風險與估值。
-- **優勢與風險提醒**：例如 RSI 過熱、乖離過大、波動劇烈。
-- **交易計畫參考**：
-  - 停損價：收盤價減 2 倍 ATR。
-  - 建議部位上限：依 1% 風險法則計算。
-  - 20 日與 60 日支撐和壓力、分析師目標價。
+- **七個面向**：趨勢、動能、相對強弱（對台股加權或 S&P 500 的超額報酬）、風險、估值（分析師目標價與評等）、基本面品質（ROE、淨利率、成長率、負債、自由現金流）、新聞情緒。
+  - 每個面向換算成 0–100 分後加權。缺資料的面向自動排除並重新分配權重，不會用模擬資料填補。
+- **評價信心**：依資料完整度與各面向的一致程度，分為高、中、低。
+- **依投資期間的建議**：短線、中期、長期各自使用不同權重。
+- **投資屬性適合度**：依使用者設定的保守、穩健、積極型，比對商品的 RR 等級，並給出建議部位上限。
+- **情境分析**：1 月、3 月、1 年的 ±1σ 價格區間，以及全部歷史中同長度期間的上漲機率與報酬中位數。
+- **進出場檢查清單**：6 項進場條件、4 項出場或減碼警訊。
+- **評分走勢**：近一年每週重算的技術面分數，搭配股價走勢。
+- **交易計畫參考**：ATR 停損價、1% 風險法則下的部位上限、支撐與壓力、分析師目標價。
 
 ### 依時間長短區分的風險係數（個股頁「風險分析」分頁）
 - **分期間計算**：1 月、3 月、6 月、1 年、3 年、5 年。
@@ -94,6 +95,19 @@
 - 數字從 0 跑到目標值，評分儀表和長條會逐漸展開。
 - 分頁有滑動指示條；載入中顯示骨架閃爍和頂端進度條。
 - 作業系統設定「減少動態效果」時，所有動畫自動關閉。
+
+### ETF 成分股與比較（「ETF 比較」頁）
+- **自動抓取**：前十大持股、產業配置、資產類別、內扣費用、規模、周轉率（yfinance）。觀察清單中的 ETF 每天由爬蟲更新。
+- **比較 2–5 檔 ETF**：持股重疊度矩陣、成分股對照表、產業配置圖、累積績效與風險報酬，並自動給出結論（重疊過高、費用差異、集中度）。
+- **持股查詢**：查一檔股票被哪些 ETF 持有，以及權重。
+- **穿透分析**（投資組合頁）：把 ETF 拆成成分股，與直接持股合併，算出實際曝險與重複持有。
+- **資料限制**：Yahoo 只提供前十大持股，重疊度與穿透分析都以此為準，畫面上有標示。
+
+### 外觀
+- **主題**：跟隨系統、淺色、深色三種模式，可選 5 種強調色。切換時顏色平滑過渡，載入前就套用，不會閃白。
+- **漲跌色**：紅漲綠跌（台股）或綠漲紅跌（美股）。
+- **版面**：左側導覽列可收合；手機上改成側滑選單。
+- **新版本提示**：部署新版本後，頁面會提示重新整理。
 
 ### 其他功能
 - **比較分析**：最多 8 檔商品的累積績效、相關係數矩陣、風險指標對照。
@@ -145,51 +159,94 @@ docker-compose.yml   db / backend / crawler / frontend
 .github/workflows/   ci.yml、cd.yml
 ```
 
-## 快速開始（在 Ubuntu VM 上）
+## 部署與維運（Ubuntu VM）
 
-### 1. 安裝 Docker
+### 服務組成
 
-```bash
-sudo apt update && sudo apt install -y docker.io docker-compose-v2 make
-sudo usermod -aG docker $USER   # 重新登入後生效
-```
+| 服務 | 作用 | 對外 |
+|---|---|---|
+| caddy | HTTPS 入口，自動簽發與續期憑證，HTTP 轉 HTTPS，加上安全標頭 | 80 / 443 |
+| frontend | nginx：React 靜態檔與 `/api` 代理 | 僅 127.0.0.1:8080 |
+| backend | FastAPI，啟動時自動套用 Alembic 遷移；提供 `/metrics` | 僅 127.0.0.1:8000 |
+| crawler | 爬蟲排程（新聞、市場概況、ETF 成分股） | — |
+| db | PostgreSQL 16 | 僅 127.0.0.1:5432 |
+| prometheus / alertmanager / grafana / node-exporter / postgres-exporter | 監控與告警（`monitoring` profile） | Grafana 經 Caddy 的 `/grafana/` |
 
-### 2. 一鍵啟動整個系統
-
-```bash
-git clone https://github.com/mlb72938/Project.git && cd Project
-cp .env.example .env
-# 編輯 .env：至少把 SECRET_KEY 換成隨機字串（可用 openssl rand -hex 32 產生）
-make up
-```
-
-- 前端：http://<VM-IP>:8080。先註冊帳號再登入。
-- API 文件（Swagger）：http://<VM-IP>:8000/docs。用 `/api/auth/login` 取得 token 後，按 Authorize 貼上即可測試其他 API。
-- 爬蟲啟動約 1 分鐘後，「市場概況」頁就會有資料。查看爬蟲日誌：`make crawler-logs`。
-
-如果 VM 無法連外網，在 `.env` 設定 `MARKET_DATA_PROVIDER=demo` 改用模擬行情。此時新聞爬蟲會失敗，失敗原因會記錄在 crawl_runs。
-
-> **從舊版本升級**：如果你之前執行過舊版的 `make up`，資料庫裡的舊資料表沒有遷移紀錄，Alembic 會因此失敗。請先執行 `make reset-db`（注意：會清空資料庫）再 `make up`。
-
-### 3. 本機開發模式（支援熱重載）
+### 1. 初次設定（一次）
 
 ```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh && source ~/.bashrc
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - && sudo apt install -y nodejs
-
-make backend-dev     # 用 Docker 啟動 PostgreSQL，套用遷移後啟動後端（:8000）
-make frontend-dev    # 另開終端機啟動 Vite（:5173）
-make crawler-dev     # （選用）另開終端機執行爬蟲
+git clone https://github.com/mlb72938/Project.git ~/Project && cd ~/Project
+./scripts/setup-vm.sh        # 安裝 Docker、開防火牆 22/80/443，建立 /opt/finanalyzer，產生含隨機密碼的 .env
+# 重新登入讓 docker 群組生效
+cd /opt/finanalyzer && make up
 ```
 
-### 4. 測試、程式碼檢查與資料庫遷移
+- 正式環境在 `/opt/finanalyzer`；平常開發在 `~/Project`，用 `make backend-dev` 和 `make frontend-dev`。開發用的 DB 是獨立的 compose 專案，埠號 5433，不會和正式環境衝突。
+- 瀏覽 `.env` 中的 `PUBLIC_URL`，例如 `https://192.168.56.10`。
+- Grafana 在 `PUBLIC_URL/grafana/`，帳號 `admin`，密碼在 `.env` 的 `GRAFANA_ADMIN_PASSWORD`。
+
+### 2. HTTPS
+
+| 情境 | `.env` 設定 | 憑證 |
+|---|---|---|
+| 區網或 VM IP（預設） | `PUBLIC_URL=https://<VM IP>`，`TLS_MODE=internal` | Caddy 內建 CA 簽發。執行 `make trust-ca` 取得 `caddy-root.crt`，匯入電腦的「受信任的根憑證」後，瀏覽器就不會警告 |
+| 公開網域 | `PUBLIC_URL=https://fin.example.com`，`TLS_MODE=you@example.com` | 自動向 Let's Encrypt 申請並續期（需要 80 與 443 對外可達） |
+
+### 3. 自動部署到 VM
+
+1. GitHub repo → Settings → Actions → Runners → **New self-hosted runner**，複製 token。
+2. 在 VM 上安裝 runner：`./scripts/install-runner.sh <token>`。它會以系統服務執行，並帶有 `finanalyzer` 標籤。
+3. repo → Settings → Secrets and variables → Actions → **Variables** 新增：
+   - `ENABLE_VM_DEPLOY=true`
+   - `PUBLIC_URL=https://<VM IP>`
+   - 選填 `DEPLOY_DIR`，預設 `/opt/finanalyzer`
+   - 選填 `DEPLOY_MODE=release`：只部署正式版。預設是每次 main 成功都部署。
+4. 之後每次推送到 main：CI 通過 → 建置映像 → runner 在 VM 執行 `scripts/deploy.sh`。
+   - 部署流程：拉新映像 → 啟動並等健康檢查 → 經 HTTPS 做冒煙測試。
+   - **任何一步失敗都會自動回滾到上一個版本**。
+   - 部署紀錄在 GitHub 的 Environments → production。
+5. 手動回滾：Actions → CD → Run workflow，填入要部署的映像標籤（例如 `1.1.0`）；或在 VM 執行 `make rollback`。
+
+### 4. 監控與告警
+
+- **指標來源**：
+  - 後端 `/metrics`：每條路由的請求數、延遲分布、5xx，以及爬蟲距上次成功的時間、失敗次數、使用者數、DB 狀態。
+  - Caddy、主機（CPU、記憶體、磁碟）、PostgreSQL。
+- **Grafana**：自動載入「FinAnalyzer 服務監控」儀表板，共 23 個面板。
+- **10 條告警規則**（[deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml)）：
+  - 可用性：後端停止、其他監控目標斷線、資料庫斷線
+  - API：5xx 比例 > 5%、p95 延遲 > 2 秒
+  - 爬蟲：超過 3 小時沒有成功、24 小時內失敗 ≥ 6 次
+  - 主機：CPU > 90%、記憶體 < 10%、磁碟 < 10%
+- **告警規則測試**：規則附有 promtool 單元測試（[alerts.test.yml](deploy/prometheus/alerts.test.yml)），CI 每次都會跑。
+- **告警流向**：Alertmanager → 後端 `/api/ops/alerts`（Bearer token 驗證）→ 存入資料庫，顯示在「系統狀態」頁。
+  - 在 `.env` 設定 `ALERT_DISCORD_WEBHOOK`，或 `ALERT_TELEGRAM_TOKEN` 加 `ALERT_TELEGRAM_CHAT_ID`，就會同步推播。
+
+### 5. 版本號
+
+- **唯一來源**：`version.txt`，由 [release-please](https://github.com/googleapis/release-please) 依 commit 訊息自動維護。
+  - `fix: ...` → 修訂號 +1（1.0.0 → 1.0.1）
+  - `feat: ...` → 次版號 +1（1.0.0 → 1.1.0）
+  - `feat!: ...` 或內文有 `BREAKING CHANGE:` → 主版號 +1
+- **流程**：main 有新 commit 時，自動開或更新「Release PR」，內含版本號與 CHANGELOG。合併後會建立 `vX.Y.Z` 標籤和 GitHub Release，並建置映像（標籤 `X.Y.Z` 與 `latest`）、部署。
+- **開發版號**：還沒正式發佈的 main 版本顯示為 `X.Y.Z+<短 SHA>`。
+- **版本查詢**：版本會寫進映像，可從 `/api/version`、頁面右上角和 Grafana 的 `finapp_build_info` 查到。
+- **需要的 repo 設定**：Settings → Actions → General → 勾選「Allow GitHub Actions to create and approve pull requests」。
+
+### 常用指令
 
 ```bash
-make test                          # pytest（SQLite + demo 行情，網路請求已 mock）
-make lint                          # ruff check / ruff format --check / tsc
-make migration m="add some field"  # 修改 models.py 後產生新的遷移檔
-make migrate                       # 套用遷移
+make help          # 列出所有指令
+make status        # 服務狀態與部署版本
+make logs          # 所有服務日誌（make crawler-logs 只看爬蟲）
+make deploy TAG=1.2.0
+make rollback
+make smoke         # 經 HTTPS 冒煙測試
+make check-infra   # 用官方映像驗證 compose、Caddy、Prometheus、Alertmanager 設定
+make test / make lint
 ```
+
+> **從舊版本升級**：如果 VM 上已有舊版資料庫，新版容器啟動時會自動執行遷移 0002，新增資料表和欄位，資料保留。
 
 ## API 一覽
 
@@ -220,22 +277,23 @@ make migrate                       # 套用遷移
 | GET | `/api/market/expectations/{symbol}` | 分析師預期 |
 | POST | `/api/market/crawl?symbol=` | 手動觸發爬蟲（背景執行） |
 | GET | `/api/market/crawl-runs` | 爬蟲執行紀錄 |
+| PATCH | `/api/auth/me` | 更新 Email、投資屬性（`risk_profile`） |
+| GET | `/api/etf/{symbol}` | ETF 成分股、產業、費用率 |
+| POST | `/api/etf/compare` | 比較 2–5 檔 ETF（重疊度、成分股、產業、績效） |
+| GET | `/api/etf/holders/{stock}` | 哪些 ETF 持有某檔股票 |
+| GET | `/api/portfolio/lookthrough` | 持倉穿透分析 |
+| GET | `/api/version` | 版本（公開） |
+| GET | `/api/ops/status` | 系統狀態、爬蟲、觸發中告警 |
+| GET / POST | `/api/ops/alerts` | 告警紀錄 / Alertmanager webhook |
 
 ## DevOps 流程
 
-1. **CI**（[.github/workflows/ci.yml](.github/workflows/ci.yml)）：每次 push 或 PR 都會執行。
-   - 後端：
-     - 程式碼檢查：`ruff check` 與 `ruff format --check`。
-     - 遷移檢查：在 PostgreSQL 上執行 `alembic upgrade` 和 `downgrade`，並用 `alembic check` 確認模型和遷移檔一致。
-     - 測試：在 PostgreSQL 上跑 pytest。
-   - 前端：TypeScript 型別檢查與正式 build。
-   - 整合：啟動整個 Compose 系統，再透過 nginx 測試註冊、加入商品、分析、活動紀錄 API，並確認 crawler 容器正在執行。
-2. **CD**（[.github/workflows/cd.yml](.github/workflows/cd.yml)）：main 分支 CI 成功後，建置映像並推送到 `ghcr.io/mlb72938/fin-analyzer-*`；推送 `v*` tag 時發佈對應版本。
-3. **自動部署到 VM（選用）**
-   1. 在 GitHub repo 的 Settings → Actions → Runners 新增 self-hosted runner，並安裝到 VM。
-   2. 在 Settings → Variables 新增 `ENABLE_VM_DEPLOY=true`。
-   3. 之後每次合併到 main，VM 會自動拉取新映像並重啟。容器啟動時會自動套用資料庫遷移。
-4. **Dependabot**：每週檢查相依套件更新。
+| 工作流程 | 觸發 | 內容 |
+|---|---|---|
+| [ci.yml](.github/workflows/ci.yml) | push、PR | 後端 ruff、Alembic 檢查、pytest on PostgreSQL；前端 tsc 與 build；**infra**：compose、promtool（設定與告警規則測試）、amtool、caddy validate、Grafana JSON、shellcheck；**整套系統冒煙測試**：經 HTTPS 註冊與分析、Prometheus 有抓到後端、送出測試告警並確認後端有收到、Grafana 可用 |
+| [cd.yml](.github/workflows/cd.yml) | CI 成功、正式版發佈、手動 | 建置並推送映像到 GHCR（`sha-*`、`main`、`X.Y.Z`、`latest`），再由 self-hosted runner 部署到 VM（含冒煙測試與自動回滾） |
+| [release.yml](.github/workflows/release.yml) | push main | release-please 自動維護版本號、CHANGELOG、Release PR；發佈時呼叫 CD |
+| Dependabot | 每週 | Python、npm、Docker、Actions 相依套件更新 |
 
 ## Podman
 

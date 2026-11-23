@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "simple",
+  "include-component-in-tag": false,
+  "include-v-in-tag": true,
+  "bootstrap-sha": "99df2c9c585eb7edb9655654813cce6ceeb6a84e",
+  "changelog-sections": [
+    { "type": "feat", "section": "新功能" },
+    { "type": "fix", "section": "錯誤修正" },
+    { "type": "perf", "section": "效能改善" },
+    { "type": "refactor", "section": "程式重構" },
+    { "type": "docs", "section": "文件" },
+    { "type": "ci", "section": "CI/CD", "hidden": false },
+    { "type": "build", "section": "建置", "hidden": false },
+    { "type": "chore", "section": "其他", "hidden": true },
+    { "type": "test", "section": "測試", "hidden": true }
+  ],
+  "packages": {
+    ".": {
+      "package-name": "finanalyzer",
+      "changelog-path": "CHANGELOG.md"
+    }
+  }
+}

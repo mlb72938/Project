@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.crawler import market
 from app.database import get_db
-from app.models import NewsArticle
+from app.models import NewsArticle, User
 from app.routers.assets import get_asset_or_404
 from app.schemas import AnalysisOut, CompareIn, CompareOut, Period, RatingOut, RiskOut
 from app.security import get_current_user
@@ -107,7 +107,9 @@ def risk_by_horizon(
 
 
 @router.get("/{symbol}/rating", response_model=RatingOut)
-def overall_rating(symbol: str, db: Session = Depends(get_db)):
+def overall_rating(
+    symbol: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     """綜合評價：趨勢、動能、風險、估值、新聞情緒加權評分，並依投資期間給建議。"""
     asset = get_asset_or_404(db, symbol)
     full = prices.load_prices(db, asset, None)
@@ -132,5 +134,14 @@ def overall_rating(symbol: str, db: Session = Depends(get_db)):
             )
         )
     )
-    result = rating.build_rating(ind, get_settings().risk_free_rate, exp, news_scores)
-    return RatingOut(symbol=asset.symbol, **result)
+    bench_sym, bench = _benchmark_close(db, asset.symbol, None)
+    result = rating.build_rating(
+        ind,
+        get_settings().risk_free_rate,
+        exp,
+        news_scores,
+        bench=bench,
+        bench_name=bench_sym,
+        risk_profile=user.risk_profile,
+    )
+    return RatingOut(symbol=asset.symbol, benchmark=bench_sym, **result)

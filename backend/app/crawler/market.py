@@ -102,6 +102,12 @@ EXPECTATION_KEYS = {
     "earningsGrowth": "盈餘成長率",
     "revenueGrowth": "營收成長率",
     "marketCap": "市值",
+    "returnOnEquity": "ROE",
+    "profitMargins": "淨利率",
+    "operatingMargins": "營業利益率",
+    "debtToEquity": "負債權益比（%）",
+    "currentRatio": "流動比率",
+    "freeCashflow": "自由現金流",
     "currentPrice": "現價",
 }
 
@@ -122,6 +128,12 @@ def _demo_expectations(symbol: str) -> dict:
         "forwardEps": round(eps * rng.uniform(0.95, 1.25), 2),
         "trailingPE": round(price / eps, 2),
         "forwardPE": round(price / eps / rng.uniform(1.0, 1.2), 2),
+        "returnOnEquity": round(float(rng.uniform(-0.05, 0.4)), 3),
+        "profitMargins": round(float(rng.uniform(-0.05, 0.35)), 3),
+        "debtToEquity": round(float(rng.uniform(10, 200)), 1),
+        "currentRatio": round(float(rng.uniform(0.6, 3)), 2),
+        "revenueGrowth": round(float(rng.uniform(-0.1, 0.4)), 3),
+        "freeCashflow": float(rng.uniform(-1e9, 5e10)),
     }
 
 

@@ -1,0 +1,27 @@
+# 所有告警送到後端 /api/ops/alerts：存入資料庫、顯示在「系統狀態」頁，
+# 並依 .env 設定轉發到 Discord / Telegram。token 由容器啟動時從 ALERT_WEBHOOK_TOKEN 寫入。
+route:
+  receiver: finanalyzer
+  group_by: [alertname, job]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: finanalyzer
+      repeat_interval: 1h
+
+receivers:
+  - name: finanalyzer
+    webhook_configs:
+      - url: http://backend:8000/api/ops/alerts
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /tmp/alert-token
+
+inhibit_rules:
+  # 後端掛了就不必再報「錯誤率高 / 變慢」
+  - source_matchers: [alertname="BackendDown"]
+    target_matchers: [alertname=~"HighErrorRate|HighLatency|CrawlerStale"]

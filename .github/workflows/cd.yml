@@ -1,14 +1,31 @@
 name: CD
 
-# main 分支 CI 成功後，建置 Docker 映像並推送到 GitHub Container Registry (GHCR)
-# 打上 v* tag 時亦會發佈對應版本
+# 三種觸發方式：
+#  1. main 分支 CI 成功（workflow_run）→ 映像標籤 sha-<短 SHA>、main，版本顯示為 <version.txt>+<短 SHA>
+#  2. release.yml 發佈正式版（workflow_call）→ 映像標籤 <版本>、latest、sha-<短 SHA>
+#  3. 手動 Run workflow（workflow_dispatch）→ 只部署指定的既有映像（用於回滾）
+# 部署 job 需要 VM 上的 self-hosted runner（標籤 finanalyzer）與 repo 變數 ENABLE_VM_DEPLOY=true。
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
-  push:
-    tags: ["v*"]
+  workflow_call:
+    inputs:
+      version:
+        description: 正式版本號，例如 1.2.0
+        type: string
+        required: true
+      ref:
+        description: 要建置的 commit SHA
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 要部署的映像標籤（例如 1.1.0、sha-abc1234、latest）
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -18,8 +35,51 @@ env:
   REGISTRY: ghcr.io/${{ github.repository_owner }}
 
 jobs:
+  meta:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    outputs:
+      ref: ${{ steps.v.outputs.ref }}
+      short: ${{ steps.v.outputs.short }}
+      version: ${{ steps.v.outputs.version }}
+      image_tag: ${{ steps.v.outputs.image_tag }}
+      release: ${{ steps.v.outputs.release }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - id: v
+        env:
+          IN_VERSION: ${{ inputs.version }}
+          IN_TAG: ${{ inputs.image_tag }}
+        run: |
+          if [ -n "$IN_TAG" ]; then
+            # 手動部署既有映像：找出對應的 commit，讓部署目錄的設定檔與映像一致
+            case "$IN_TAG" in
+              sha-*)  REF="${IN_TAG#sha-}" ;;
+              latest|main) REF="$(git rev-parse HEAD)" ;;
+              *)      REF="v${IN_TAG#v}" ;;
+            esac
+            FULL="$(git rev-parse --verify "${REF}^{commit}")"
+            { echo "build=false"; echo "release=false"; echo "image_tag=$IN_TAG"; echo "version=$IN_TAG"; } >> "$GITHUB_OUTPUT"
+          else
+            FULL="$(git rev-parse HEAD)"
+            SHORT="$(git rev-parse --short=7 HEAD)"
+            if [ -n "$IN_VERSION" ]; then
+              { echo "release=true"; echo "version=$IN_VERSION"; echo "image_tag=$IN_VERSION"; } >> "$GITHUB_OUTPUT"
+            else
+              { echo "release=false"; echo "version=$(cat version.txt)+${SHORT}"; echo "image_tag=sha-${SHORT}"; } >> "$GITHUB_OUTPUT"
+            fi
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+          { echo "ref=$FULL"; echo "short=$(git rev-parse --short=7 "$FULL")"; } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
   publish:
-    if: github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
+    needs: meta
+    if: needs.meta.outputs.build == 'true'
     runs-on: ubuntu-24.04
     strategy:
       matrix:
@@ -27,47 +87,66 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ needs.meta.outputs.ref }}
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - id: meta
+      - id: tags
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/fin-analyzer-${{ matrix.service }}
           tags: |
-            type=raw,value=latest,enable=${{ github.event_name == 'workflow_run' }}
-            type=sha,format=short
-            type=semver,pattern={{version}}
+            type=raw,value=sha-${{ needs.meta.outputs.short }}
+            type=raw,value=main,enable=${{ needs.meta.outputs.release != 'true' }}
+            type=raw,value=${{ needs.meta.outputs.version }},enable=${{ needs.meta.outputs.release == 'true' }}
+            type=raw,value=latest,enable=${{ needs.meta.outputs.release == 'true' }}
+          labels: |
+            org.opencontainers.image.version=${{ needs.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ needs.meta.outputs.ref }}
       - uses: docker/build-push-action@v6
         with:
           context: ./${{ matrix.service }}
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: ${{ steps.tags.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ needs.meta.outputs.version }}
+            GIT_SHA=${{ needs.meta.outputs.short }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
-  # 選用：在 Ubuntu VM 上安裝 GitHub self-hosted runner，並在 repo 的
-  # Settings → Variables 設定 ENABLE_VM_DEPLOY=true 後，即自動部署到 VM
   deploy:
-    needs: publish
-    if: vars.ENABLE_VM_DEPLOY == 'true'
-    runs-on: self-hosted
+    needs: [meta, publish]
+    # DEPLOY_MODE=release 時只部署正式版；預設每次 main 成功都部署（持續部署）
+    if: >-
+      !cancelled() && needs.meta.result == 'success' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
+      vars.ENABLE_VM_DEPLOY == 'true' &&
+      (needs.meta.outputs.release == 'true' || needs.meta.outputs.build == 'false' || vars.DEPLOY_MODE != 'release')
+    runs-on: [self-hosted, finanalyzer]
+    environment:
+      name: production
+      url: ${{ vars.PUBLIC_URL || 'https://localhost' }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Pull & restart
+      - name: Deploy ${{ needs.meta.outputs.image_tag }}
+        env:
+          DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/finanalyzer' }}
+          REF: ${{ needs.meta.outputs.ref }}
+          TAG: ${{ needs.meta.outputs.image_tag }}
+          VERSION: ${{ needs.meta.outputs.version }}
         run: |
-          docker compose pull
-          docker compose up -d --no-build --wait
-          docker image prune -f
+          # 部署目錄只用來放 compose 與設定檔；.env 與 .deploy/ 不在版本控制中，不受影響
+          git -C "$DEPLOY_DIR" fetch --tags --prune origin
+          git -C "$DEPLOY_DIR" checkout --force --detach "$REF"
+          "$DEPLOY_DIR/scripts/deploy.sh" "$TAG" "$VERSION"

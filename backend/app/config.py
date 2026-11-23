@@ -26,6 +26,19 @@ class Settings(BaseSettings):
     crawl_timeout_seconds: float = 15.0
     news_retention_days: int = 30
     crawler_user_agent: str = "FinAnalyzerBot/0.1 (educational project)"
+    etf_refresh_hours: int = 24
+
+    # 版本（Docker build 時以 build-arg 寫入）
+    app_version: str = "dev"
+    git_sha: str = "local"
+
+    # 監控與告警：Alertmanager 以此 token 呼叫 /api/ops/alerts
+    alert_webhook_token: str = ""
+    # 選用：收到告警時轉發到 Discord / Telegram
+    alert_discord_webhook: str = ""
+    alert_telegram_token: str = ""
+    alert_telegram_chat_id: str = ""
+    grafana_url: str = "/grafana/"
 
 
 @lru_cache

@@ -1,6 +1,104 @@
 name: fin-analyzer
 
+# ---------------------------------------------------------------------------
+# 服務：
+#   caddy     HTTPS 入口（80/443），唯一對外開放的服務
+#   frontend  nginx：React 靜態檔 + /api 代理
+#   backend   FastAPI（啟動時自動套用資料庫遷移）
+#   crawler   爬蟲排程（與 backend 同一個映像）
+#   db        PostgreSQL
+# 監控（--profile monitoring，make up 預設啟用）：
+#   prometheus、alertmanager、grafana、node-exporter、postgres-exporter
+# 除 caddy 外，其他連接埠只綁 127.0.0.1，外部無法直接連線（可用 SSH tunnel 除錯）。
+# ---------------------------------------------------------------------------
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-finapp}:${POSTGRES_PASSWORD:-finapp}@db:5432/${POSTGRES_DB:-finapp}
+  MARKET_DATA_PROVIDER: ${MARKET_DATA_PROVIDER:-yfinance}
+  FALLBACK_TO_DEMO: ${FALLBACK_TO_DEMO:-true}
+  SECRET_KEY: ${SECRET_KEY:-dev-only-change-me}
+  CRAWL_INTERVAL_MINUTES: ${CRAWL_INTERVAL_MINUTES:-30}
+  ALERT_WEBHOOK_TOKEN: ${ALERT_WEBHOOK_TOKEN:-}
+  ALERT_DISCORD_WEBHOOK: ${ALERT_DISCORD_WEBHOOK:-}
+  ALERT_TELEGRAM_TOKEN: ${ALERT_TELEGRAM_TOKEN:-}
+  ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:-}
+  CORS_ORIGINS: '["${PUBLIC_URL:-https://localhost}","http://localhost:5173"]'
+
+x-build-args: &build-args
+  APP_VERSION: ${APP_VERSION:-dev}
+  GIT_SHA: ${GIT_SHA:-local}
+
 services:
+  caddy:
+    image: caddy:2.8.4-alpine
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${PUBLIC_URL:-https://localhost}
+      TLS_MODE: ${TLS_MODE:-internal}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # 憑證與內建 CA（刪除會重新簽發）
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9180/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+  frontend:
+    image: ${REGISTRY:-ghcr.io/mlb72938}/fin-analyzer-frontend:${TAG:-latest}
+    build:
+      context: ./frontend
+      args: *build-args
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:80"
+    logging: *logging
+
+  backend:
+    image: ${REGISTRY:-ghcr.io/mlb72938}/fin-analyzer-backend:${TAG:-latest}
+    build:
+      context: ./backend
+      args: *build-args
+    restart: unless-stopped
+    environment: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    logging: *logging
+
+  crawler:
+    image: ${REGISTRY:-ghcr.io/mlb72938}/fin-analyzer-backend:${TAG:-latest}
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    environment: *backend-env
+    healthcheck:
+      disable: true
+    depends_on:
+      backend:
+        condition: service_healthy   # 等 backend 完成資料庫遷移
+    logging: *logging
+
   db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -11,54 +109,108 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
+    logging: *logging
 
-  backend:
-    image: ${REGISTRY:-ghcr.io/mlb72938}/fin-analyzer-backend:${TAG:-latest}
-    build: ./backend
+  # ------------------------------------------------------------- 監控與告警
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    profiles: [monitoring]
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-finapp}:${POSTGRES_PASSWORD:-finapp}@db:5432/${POSTGRES_DB:-finapp}
-      MARKET_DATA_PROVIDER: ${MARKET_DATA_PROVIDER:-yfinance}
-      FALLBACK_TO_DEMO: ${FALLBACK_TO_DEMO:-true}
-      SECRET_KEY: ${SECRET_KEY:-dev-only-change-me}
-      CRAWL_INTERVAL_MINUTES: ${CRAWL_INTERVAL_MINUTES:-30}
+      ALERT_WEBHOOK_TOKEN: ${ALERT_WEBHOOK_TOKEN:-}
+    # 把 token 寫成檔案給 credentials_file 使用（設定檔本身不放機密）
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - printf %s "$$ALERT_WEBHOOK_TOKEN" > /tmp/alert-token &&
+        exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/alertmanager
+    volumes:
+      - ./deploy/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9093/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SERVER_ROOT_URL: ${PUBLIC_URL:-https://localhost}/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/finanalyzer.json
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    profiles: [monitoring]
+    restart: unless-stopped
+    command: ["--path.rootfs=/host"]
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    logging: *logging
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.15.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER:-finapp}:${POSTGRES_PASSWORD:-finapp}@db:5432/${POSTGRES_DB:-finapp}?sslmode=disable
     depends_on:
       db:
         condition: service_healthy
-    ports:
-      - "8000:8000"
-
-  # 爬蟲排程：與 backend 共用映像，定時抓新聞、市場概況
-  crawler:
-    image: ${REGISTRY:-ghcr.io/mlb72938}/fin-analyzer-backend:${TAG:-latest}
-    restart: unless-stopped
-    command: ["python", "-m", "app.worker"]
-    environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-finapp}:${POSTGRES_PASSWORD:-finapp}@db:5432/${POSTGRES_DB:-finapp}
-      MARKET_DATA_PROVIDER: ${MARKET_DATA_PROVIDER:-yfinance}
-      FALLBACK_TO_DEMO: ${FALLBACK_TO_DEMO:-true}
-      CRAWL_INTERVAL_MINUTES: ${CRAWL_INTERVAL_MINUTES:-30}
-    healthcheck:
-      disable: true
-    depends_on:
-      backend:
-        condition: service_healthy   # 等 backend 完成資料庫遷移
-
-  frontend:
-    image: ${REGISTRY:-ghcr.io/mlb72938}/fin-analyzer-frontend:${TAG:-latest}
-    build: ./frontend
-    restart: unless-stopped
-    depends_on:
-      backend:
-        condition: service_healthy
-    ports:
-      - "8080:80"
+    logging: *logging
 
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:
+  prometheus_data:
+  alertmanager_data:
+  grafana_data:

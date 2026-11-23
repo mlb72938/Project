@@ -1,0 +1,4 @@
+self-hosted-runner:
+  # scripts/install-runner.sh 註冊的 VM runner 標籤
+  labels:
+    - finanalyzer

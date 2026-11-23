@@ -4,6 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FinAnalyzer 投資分析平台</title>
+    <meta name="theme-color" content="#2563eb" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+    <script>
+      // 在 React 載入前套用主題，避免深色模式閃白
+      try {
+        var p = JSON.parse(localStorage.getItem("fa_appearance") || "{}");
+        var r = document.documentElement;
+        if (p.mode === "light" || p.mode === "dark") r.setAttribute("data-theme", p.mode);
+        if (p.accent) r.setAttribute("data-accent", p.accent);
+        if (p.updown) r.setAttribute("data-updown", p.updown);
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { api, type Expectations, type News, num } from "../../api";
+import { Link } from "react-router-dom";
+import { api, type EtfProfile, type Expectations, type News, num, pct } from "../../api";
 import NewsList from "../../components/NewsList";
-import { Skeleton } from "../../components/motion";
+import { GrowBar, Skeleton } from "../../components/motion";
 
 const EXP_LABEL: Record<string, string> = {
   currentPrice: "現價", targetMeanPrice: "目標價（平均）", targetMedianPrice: "目標價（中位數）",
@@ -34,12 +35,15 @@ function fmtExp(key: string, v: unknown): string {
 export default function InfoTab({ symbol, lastClose }: { symbol: string; lastClose: number | null }) {
   const [exp, setExp] = useState<Expectations | null | undefined>(undefined);
   const [news, setNews] = useState<News[] | null>(null);
+  const [etf, setEtf] = useState<EtfProfile | null>(null);
 
   useEffect(() => {
     setExp(undefined);
     setNews(null);
     api.expectations(symbol).then(setExp).catch(() => setExp(null));
     api.news({ category: "symbol", tag: symbol, limit: 20 }).then(setNews).catch(() => setNews([]));
+    setEtf(null);
+    api.etf(symbol).then(setEtf).catch(() => setEtf(null)); // 不是 ETF 時回 404，忽略即可
   }, [symbol]);
 
   const crawlNews = async () => {
@@ -52,6 +56,28 @@ export default function InfoTab({ symbol, lastClose }: { symbol: string; lastClo
   const upside = typeof target === "number" && lastClose ? target / lastClose - 1 : null;
 
   return (
+    <>
+    {etf && (
+      <div className="panel" style={{ marginBottom: "1rem" }}>
+        <div className="factor-head">
+          <h3 style={{ margin: 0 }}>ETF 成分股（前十大，占 {pct(etf.top10_weight, 1)}）</h3>
+          {etf.data_source === "demo" && <span className="badge">模擬</span>}
+          <span className="spacer" />
+          <Link to="/etf">與其他 ETF 比較 →</Link>
+        </div>
+        <p className="muted small-text">{etf.name} · {etf.family} · 內扣費用 {pct(etf.expense_ratio, 2)}</p>
+        <div className="holdings-list" style={{ marginTop: ".5rem" }}>
+          {etf.holdings.map((h) => (
+            <div key={h.symbol} className="holding-row">
+              <Link className="mono" to={`/symbol/${encodeURIComponent(h.symbol)}`}>{h.symbol}</Link>
+              <span className="muted ellipsis">{h.name}</span>
+              <span className="r">{pct(h.weight, 2)}</span>
+              <GrowBar value={h.weight} max={Math.max(...etf.holdings.map((x) => x.weight))} />
+            </div>
+          ))}
+        </div>
+      </div>
+    )}
     <div className="grid2">
       <div>
         <h2>市場預期（分析師）{exp?.data_source === "demo" && <span className="badge">模擬</span>}</h2>
@@ -87,5 +113,6 @@ export default function InfoTab({ symbol, lastClose }: { symbol: string; lastClo
         )}
       </div>
     </div>
+    </>
   );
 }

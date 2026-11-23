@@ -1,50 +1,20 @@
-:root {
-  --bg: #f6f7f9;
-  --panel: #ffffff;
-  --border: #e3e6eb;
-  --grid: #eceff3;
-  --text: #1c2330;
-  --muted: #6b7380;
-  --accent: #2563eb;
-  /* 台股慣例：紅漲綠跌 */
-  --up: #d92d20;
-  --down: #12a150;
-  --c1: #2563eb; --c2: #f59e0b; --c3: #8b5cf6; --c4: #10b981;
-  --c5: #ec4899; --c6: #06b6d4; --c7: #84cc16; --c8: #f97316;
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f141b; --panel: #171e27; --border: #263040; --grid: #1f2833;
-    --text: #e6eaf0; --muted: #8b95a5; --accent: #60a5fa;
-    --up: #f0645a; --down: #34d07f;
-    color-scheme: dark;
-  }
-}
 * { box-sizing: border-box; }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  font-family: var(--font);
   font-size: 14px;
+  -webkit-font-smoothing: antialiased;
 }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 h1 { font-size: 1.5rem; margin: 0 0 1rem; }
 h2 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 
-.layout { min-height: 100vh; display: flex; flex-direction: column; }
-.topbar {
-  display: flex; align-items: center; gap: 2rem; flex-wrap: wrap;
-  padding: .75rem 1.5rem; background: var(--panel); border-bottom: 1px solid var(--border);
-}
-.brand { font-weight: 700; font-size: 1.1rem; }
-.topbar nav { display: flex; gap: 1rem; }
-.topbar nav a { color: var(--muted); padding: .25rem 0; border-bottom: 2px solid transparent; }
-.topbar nav a.active { color: var(--text); border-color: var(--accent); text-decoration: none; }
-.content { flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; padding: 1.5rem 1rem; }
-.footer { text-align: center; color: var(--muted); font-size: 12px; padding: 1rem; }
+.content { flex: 1; width: 100%; max-width: 1280px; margin: 0 auto; padding: 1.5rem 1.5rem 2.5rem; }
+@media (max-width: 900px) { .content { padding: 1rem 1rem 2rem; } }
+.footer { display: flex; flex-wrap: wrap; justify-content: center; gap: .25rem 1rem; color: var(--muted); font-size: 12px; padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); }
 
 input, select, button {
   font: inherit; color: inherit; background: var(--panel);
@@ -135,9 +105,7 @@ h2 small { font-weight: 400; font-size: 12px; }
   --dur-fast: 150ms;
   --dur: 280ms;
   --dur-slow: 500ms;
-  --shadow: 0 6px 20px rgba(15, 23, 42, .08);
 }
-@media (prefers-color-scheme: dark) { :root { --shadow: 0 6px 20px rgba(0, 0, 0, .35); } }
 
 @keyframes fadeSlideUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
@@ -280,3 +248,44 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); 
     animation-delay: 0ms !important; transition-duration: .01ms !important;
   }
 }
+@media (max-width: 600px) { .hide-sm { display: none; } }
+
+/* ---- ETF / 系統狀態 ---- */
+.etf-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .75rem; margin-bottom: 1rem; }
+.etf-card {
+  display: flex; flex-direction: column; gap: .3rem; text-align: left; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-top: 4px solid; border-radius: var(--radius); padding: .8rem 1rem; min-width: 0;
+}
+.etf-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+.etf-card.active { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
+.etf-card dl { display: grid; grid-template-columns: auto 1fr; gap: .15rem .75rem; margin: .35rem 0; font-size: 12.5px; }
+.etf-card dt { color: var(--muted); }
+.etf-card dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.holdings-list { display: flex; flex-direction: column; gap: .45rem; }
+.holding-row { display: grid; grid-template-columns: 90px minmax(0, 1fr) 64px; gap: .15rem .5rem; align-items: center; font-size: 13px; }
+.holding-row .growbar { grid-column: 1 / -1; margin: 0; height: 5px; }
+.mono { font-family: var(--mono); }
+
+.status-pill { display: inline-flex; align-items: center; gap: .3rem; font-size: 12px; font-weight: 600; padding: .15rem .6rem; border-radius: 999px; }
+.status-pill.good { color: var(--c4); background: color-mix(in srgb, var(--c4) 14%, transparent); }
+.status-pill.bad { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
+.status-pill.idle { color: var(--muted); background: var(--grid); }
+.alert-list { display: flex; flex-direction: column; gap: .6rem; }
+.alert-card { display: flex; gap: .75rem; align-items: flex-start; padding: .8rem 1rem; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--c2); }
+.alert-card.critical { border-left-color: var(--red); }
+.alert-card svg { color: var(--c2); margin-top: 2px; }
+.alert-card.critical svg { color: var(--red); }
+.sev { font-size: 11px; font-weight: 700; padding: .05rem .4rem; border-radius: 4px; background: color-mix(in srgb, var(--c2) 16%, transparent); color: var(--c2); }
+.sev.critical { background: color-mix(in srgb, var(--red) 16%, transparent); color: var(--red); }
+
+/* ---- 評價：檢查清單、適合度 ---- */
+.checklist { list-style: none; margin: 0; padding: .5rem 1rem; display: flex; flex-direction: column; gap: .1rem; }
+.check { display: flex; align-items: center; gap: .55rem; padding: .4rem 0; border-bottom: 1px dashed var(--border); }
+.check:last-child { border-bottom: 0; }
+.check-icon { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--grid); color: var(--muted); }
+.check.pass .check-icon { background: color-mix(in srgb, var(--c4) 18%, transparent); color: var(--c4); }
+.check.fail .check-icon { background: color-mix(in srgb, var(--red) 16%, transparent); color: var(--red); }
+.check.na { color: var(--muted); }
+.panel.suit.warn { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); background: color-mix(in srgb, var(--red) 5%, var(--panel)); }
+.panel p { margin: .4rem 0 0; line-height: 1.6; }

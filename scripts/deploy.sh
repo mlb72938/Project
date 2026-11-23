@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# 部署指定映像版本；冒煙測試失敗時自動回滾到上一個版本。
+# 用法：./scripts/deploy.sh <映像標籤，如 sha-abc1234 或 1.2.0> [顯示用版本號]
+# 由 CD 的 deploy job 呼叫，也可以手動執行（例如回滾：./scripts/deploy.sh 1.1.0）。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+NEW_TAG="${1:?請指定映像標籤}"
+NEW_VERSION="${2:-$NEW_TAG}"
+STATE_DIR=".deploy"
+mkdir -p "$STATE_DIR"
+PREV_TAG="$(cat "$STATE_DIR/current" 2>/dev/null || echo "")"
+COMPOSE=(docker compose --profile monitoring)
+
+log() { echo "[$(date '+%F %T')] $*" | tee -a "$STATE_DIR/history.log"; }
+
+up() {
+  TAG="$1" "${COMPOSE[@]}" pull --quiet backend frontend
+  TAG="$1" "${COMPOSE[@]}" up -d --no-build --remove-orphans --wait --wait-timeout 180
+}
+
+log "部署 $NEW_TAG（版本 $NEW_VERSION），目前版本：${PREV_TAG:-無}"
+if up "$NEW_TAG" && ./scripts/smoke.sh; then
+  echo "$NEW_TAG" > "$STATE_DIR/current"
+  [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$NEW_TAG" ] && echo "$PREV_TAG" > "$STATE_DIR/previous"
+  log "成功：$NEW_TAG"
+  docker image prune -f >/dev/null
+  exit 0
+fi
+
+log "失敗：$NEW_TAG 未通過健康檢查或冒煙測試"
+docker compose logs --tail=80 backend frontend caddy || true
+if [ -n "$PREV_TAG" ]; then
+  log "回滾到 $PREV_TAG"
+  if up "$PREV_TAG" && ./scripts/smoke.sh; then
+    log "已回滾到 $PREV_TAG"
+  else
+    log "回滾也失敗，請手動處理"
+  fi
+fi
+exit 1

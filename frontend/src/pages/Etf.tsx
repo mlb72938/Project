@@ -1,0 +1,316 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
+import { api, type EtfCompare, type Period, num, pct, tone } from "../api";
+import { GrowBar, SkeletonBlock } from "../components/motion";
+import PeriodPicker from "../components/PeriodPicker";
+
+const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
+const QUICK = ["0050.TW", "006208.TW", "00878.TW", "0056.TW", "SPY", "VOO", "QQQ", "VTI", "SCHD"];
+const TOOLTIP_STYLE = { background: "var(--panel)", border: "1px solid var(--border)" };
+
+const money = (v: number | null) => {
+  if (v == null) return "—";
+  if (v >= 1e12) return `${(v / 1e12).toFixed(2)} 兆`;
+  if (v >= 1e8) return `${(v / 1e8).toFixed(1)} 億`;
+  return num(v, 0);
+};
+
+function overlapColor(v: number) {
+  const a = Math.min(1, v / 0.6) * 0.75;
+  return `color-mix(in srgb, var(--accent) ${Math.round(a * 100)}%, transparent)`;
+}
+
+export default function Etf() {
+  const [pool, setPool] = useState<string[]>(QUICK);
+  const [selected, setSelected] = useState<string[]>(["0050.TW", "006208.TW", "00878.TW"]);
+  const [extra, setExtra] = useState("");
+  const [period, setPeriod] = useState<Period>("1y");
+  const [data, setData] = useState<EtfCompare | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [holderQ, setHolderQ] = useState("");
+  const [holders, setHolders] = useState<Array<{ etf: string; name: string; weight: number }> | null>(null);
+
+  useEffect(() => {
+    api.listAssets().then((a) => {
+      const etfs = a.filter((x) => x.asset_type === "etf").map((x) => x.symbol);
+      if (etfs.length) {
+        setPool((p) => [...new Set([...etfs, ...p])]);
+        if (etfs.length >= 2) setSelected(etfs.slice(0, 3));
+      }
+    }).catch(() => {});
+  }, []);
+
+  const run = async () => {
+    if (selected.length < 2) {
+      setError("請至少選擇 2 檔 ETF");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api.etfCompare(selected, period);
+      setData(res);
+      setFocus(res.symbols[0]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    run();
+    // 只在第一次與期間變更時自動比較
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period]);
+
+  const toggle = (s: string) =>
+    setSelected((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : cur.length < 5 ? [...cur, s] : cur));
+  const addExtra = () => {
+    const s = extra.trim().toUpperCase();
+    if (!s) return;
+    setPool((p) => (p.includes(s) ? p : [s, ...p]));
+    setSelected((cur) => (cur.includes(s) || cur.length >= 5 ? cur : [...cur, s]));
+    setExtra("");
+  };
+  const lookup = async () => {
+    if (!holderQ.trim()) return;
+    setHolders(await api.etfHolders(holderQ.trim()).catch(() => []));
+  };
+
+  const insights = useMemo(() => {
+    if (!data) return [];
+    const out: string[] = [];
+    const syms = data.symbols;
+    let best: [string, string, number] | null = null;
+    for (let i = 0; i < syms.length; i++)
+      for (let j = i + 1; j < syms.length; j++) {
+        const v = data.overlap[syms[i]][syms[j]];
+        if (!best || v > best[2]) best = [syms[i], syms[j], v];
+      }
+    if (best) {
+      const [a, b, v] = best;
+      out.push(v >= 0.3
+        ? `${a} 與 ${b} 前十大持股重疊 ${pct(v, 0)}，同時持有的分散效果有限，可擇一保留。`
+        : `重疊最高的是 ${a} 與 ${b}（${pct(v, 0)}），整體重疊不高，組合起來有分散效果。`);
+    }
+    const withFee = data.profiles.filter((p) => p.expense_ratio != null);
+    if (withFee.length >= 2) {
+      const cheap = withFee.reduce((m, p) => ((p.expense_ratio ?? 1) < (m.expense_ratio ?? 1) ? p : m));
+      const dear = withFee.reduce((m, p) => ((p.expense_ratio ?? 0) > (m.expense_ratio ?? 0) ? p : m));
+      out.push(`內扣費用最低：${cheap.symbol}（${pct(cheap.expense_ratio, 2)}）；最高：${dear.symbol}（${pct(dear.expense_ratio, 2)}）。長期持有時費用差距會複利放大。`);
+    }
+    const conc = data.profiles.reduce((m, p) => ((p.top1_weight ?? 0) > (m.top1_weight ?? 0) ? p : m));
+    if ((conc.top1_weight ?? 0) > 0.25)
+      out.push(`${conc.symbol} 最大持股占 ${pct(conc.top1_weight, 0)}，個股集中度高，表現會高度受單一公司影響。`);
+    const m = data.metrics;
+    const bestSharpe = Object.entries(m).sort((x, y) => y[1].sharpe_ratio - x[1].sharpe_ratio)[0];
+    if (bestSharpe) out.push(`此期間風險調整後報酬最佳：${bestSharpe[0]}（夏普值 ${bestSharpe[1].sharpe_ratio.toFixed(2)}）。`);
+    return out;
+  }, [data]);
+
+  const focused = data?.profiles.find((p) => p.symbol === focus);
+
+  return (
+    <section>
+      <div className="title-row">
+        <h1>ETF 比較工具</h1>
+        <span className="muted">自動抓取成分股、產業配置與費用率，比較重疊度與績效</span>
+      </div>
+
+      <div className="panel controls">
+        <div>
+          <div className="label">選擇 2～5 檔 ETF</div>
+          <div className="chips">
+            {pool.map((s) => (
+              <button key={s} className={`chip ${selected.includes(s) ? "active" : ""}`} onClick={() => toggle(s)}>{s}</button>
+            ))}
+            <input className="small" placeholder="其他代號，如 00919.TW" value={extra}
+              onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addExtra()} aria-label="加入 ETF 代號" />
+          </div>
+        </div>
+        <div className="controls-row">
+          <div>
+            <div className="label">績效期間</div>
+            <PeriodPicker value={period} onChange={setPeriod} />
+          </div>
+          <div className="spacer" />
+          <button onClick={run} disabled={busy}>{busy ? "抓取中…" : "開始比較"}</button>
+        </div>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {busy && !data && <SkeletonBlock height={360} />}
+
+      {data && (
+        <div className={busy ? "dim" : "fade-in"} key={data.symbols.join()}>
+          <div className="etf-cards stagger">
+            {data.profiles.map((p, i) => (
+              <button key={p.symbol} className={`etf-card ${focus === p.symbol ? "active" : ""}`}
+                style={{ borderTopColor: COLORS[i] }} onClick={() => setFocus(p.symbol)}>
+                <div className="factor-head">
+                  <b>{p.symbol}</b>
+                  {p.data_source === "demo" && <span className="badge">模擬</span>}
+                </div>
+                <small className="muted ellipsis">{p.name}</small>
+                <dl>
+                  <dt>內扣費用</dt><dd>{pct(p.expense_ratio, 2)}</dd>
+                  <dt>規模</dt><dd>{money(p.total_assets)}</dd>
+                  <dt>周轉率</dt><dd>{pct(p.turnover, 0)}</dd>
+                  <dt>前十大占比</dt><dd>{pct(p.top10_weight, 1)}</dd>
+                  <dt>最大持股</dt><dd>{pct(p.top1_weight, 1)}</dd>
+                </dl>
+                <small className="muted ellipsis">{p.family || "—"}</small>
+              </button>
+            ))}
+          </div>
+
+          {insights.length > 0 && <ul className="signals stagger">{insights.map((t) => <li key={t}>{t}</li>)}</ul>}
+
+          <div className="grid2">
+            <div>
+              <h2>持股重疊度</h2>
+              <div className="table-wrap">
+                <table className="corr">
+                  <thead><tr><th></th>{data.symbols.map((s) => <th key={s}>{s}</th>)}</tr></thead>
+                  <tbody>
+                    {data.symbols.map((r) => (
+                      <tr key={r}>
+                        <th>{r}</th>
+                        {data.symbols.map((c) => {
+                          const v = data.overlap[r][c];
+                          return <td key={c} style={{ background: r === c ? "var(--panel-2)" : overlapColor(v) }}>{r === c ? "—" : pct(v, 0)}</td>;
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="muted small-text">重疊度 = 兩檔共同持股的權重取較小者加總。資料來源只提供前十大持股，實際重疊可能更高。</p>
+            </div>
+            <div>
+              <h2>{focused?.symbol} 前十大持股</h2>
+              <div className="panel holdings-list">
+                {focused?.holdings.map((h) => (
+                  <div key={h.symbol} className="holding-row">
+                    <span className="mono">{h.symbol}</span>
+                    <span className="muted ellipsis">{h.name}</span>
+                    <span className="r">{pct(h.weight, 2)}</span>
+                    <GrowBar value={h.weight} max={Math.max(...(focused?.holdings.map((x) => x.weight) ?? [1]))} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <h2>成分股對照</h2>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>股票</th><th>名稱</th>{data.symbols.map((s, i) => <th key={s} className="r" style={{ color: COLORS[i] }}>{s}</th>)}<th className="r">共同持有</th></tr>
+              </thead>
+              <tbody className="stagger-rows">
+                {data.holdings.map((h) => (
+                  <tr key={h.symbol}>
+                    <td className="mono">{h.symbol}</td>
+                    <td className="muted">{h.name}</td>
+                    {data.symbols.map((s, i) => (
+                      <td key={s} className="r weight-cell">
+                        {h.weights[s] != null ? pct(h.weights[s], 2) : <span className="muted">—</span>}
+                        {h.weights[s] != null && <GrowBar value={h.weights[s]} max={0.3} color={COLORS[i]} />}
+                      </td>
+                    ))}
+                    <td className="r">{h.count > 1 ? <span className="badge">{h.count} 檔</span> : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {data.sectors.length > 0 && (
+            <>
+              <h2>產業配置</h2>
+              <div className="chart">
+                <ResponsiveContainer width="100%" height={Math.max(280, data.sectors.length * 34)}>
+                  <BarChart data={data.sectors.map((r) => ({ ...r, ...Object.fromEntries(data.symbols.map((s) => [s, Number(r[s]) * 100])) }))}
+                    layout="vertical" margin={{ left: 10, right: 20 }}>
+                    <CartesianGrid stroke="var(--grid)" horizontal={false} />
+                    <XAxis type="number" unit="%" tick={{ fontSize: 12 }} />
+                    <YAxis type="category" dataKey="label" width={90} tick={{ fontSize: 12 }} />
+                    <Tooltip formatter={(v) => `${Number(v).toFixed(1)}%`} contentStyle={TOOLTIP_STYLE} />
+                    <Legend />
+                    {data.symbols.map((s, i) => <Bar key={s} dataKey={s} fill={COLORS[i]} radius={[0, 3, 3, 0]} />)}
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </>
+          )}
+
+          {data.normalized.length > 0 && (
+            <div className="grid2 wide-left">
+              <div>
+                <h2>累積績效（起點 = 100）</h2>
+                <div className="chart">
+                  <ResponsiveContainer width="100%" height={300}>
+                    <LineChart data={data.normalized}>
+                      <CartesianGrid stroke="var(--grid)" />
+                      <XAxis dataKey="date" minTickGap={50} tick={{ fontSize: 12 }} />
+                      <YAxis domain={["auto", "auto"]} width={45} tick={{ fontSize: 12 }} />
+                      <Tooltip contentStyle={TOOLTIP_STYLE} />
+                      <Legend />
+                      {data.symbols.map((s, i) => <Line key={s} dataKey={s} stroke={COLORS[i]} dot={false} strokeWidth={2} />)}
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+              <div>
+                <h2>風險報酬</h2>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>ETF</th><th className="r">報酬</th><th className="r">波動</th><th className="r">夏普</th><th className="r">回撤</th></tr></thead>
+                    <tbody>
+                      {data.symbols.filter((s) => data.metrics[s]).map((s) => {
+                        const m = data.metrics[s];
+                        return (
+                          <tr key={s}>
+                            <td>{s}</td>
+                            <td className={`r ${tone(m.period_return)}`}>{pct(m.period_return, 1)}</td>
+                            <td className="r">{pct(m.annualized_volatility, 1)}</td>
+                            <td className="r">{num(m.sharpe_ratio)}</td>
+                            <td className="r down">{pct(m.max_drawdown, 1)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <h2>哪些 ETF 持有這檔股票？</h2>
+      <div className="toolbar">
+        <input placeholder="股票代號，如 2330.TW、NVDA" value={holderQ} onChange={(e) => setHolderQ(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && lookup()} aria-label="股票代號" />
+        <button onClick={lookup}>查詢</button>
+      </div>
+      {holders && (
+        holders.length === 0 ? <p className="muted">在已抓取的 ETF 中找不到（只比對前十大持股）。可先在上方比較更多 ETF。</p> : (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>ETF</th><th>名稱</th><th className="r">持股權重</th></tr></thead>
+              <tbody className="stagger-rows">
+                {holders.map((h) => <tr key={h.etf}><td>{h.etf}</td><td className="muted">{h.name}</td><td className="r">{pct(h.weight, 2)}</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        )
+      )}
+    </section>
+  );
+}

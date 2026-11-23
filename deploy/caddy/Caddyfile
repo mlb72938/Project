@@ -1,0 +1,47 @@
+# Caddy：HTTPS 入口。自動申請 / 續期憑證，HTTP 自動轉 HTTPS。
+#
+# SITE_ADDRESS 設定方式（寫在 .env）：
+#   localhost / VM 的 IP（如 https://192.168.56.10）→ TLS_MODE=internal：Caddy 自建 CA 簽發（瀏覽器需信任根憑證，見 make trust-ca）
+#   公開網域（如 fin.example.com）              → TLS_MODE=你的 Email：自動向 Let's Encrypt 申請正式憑證
+{
+	email {$ACME_EMAIL:admin@localhost}
+	servers {
+		metrics
+	}
+}
+
+{$SITE_ADDRESS:localhost} {
+	tls {$TLS_MODE:internal}
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# 監控儀表板（monitoring profile 啟動時才有）
+	handle /grafana* {
+		reverse_proxy grafana:3000
+	}
+
+	# 其餘交給前端 nginx（它再把 /api 代理到 backend）
+	handle {
+		reverse_proxy frontend:80 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+# 僅供容器網路內的 Prometheus 抓取 Caddy 指標（未對外發佈此連接埠）
+:9180 {
+	metrics /metrics
+}

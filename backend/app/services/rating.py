@@ -171,11 +171,82 @@ def sentiment_factor(scores: list[float]) -> Factor:
     return Factor("sentiment", "新聞情緒", score, comment, details)
 
 
+def relative_factor(close: pd.Series, bench: pd.Series | None, bench_name: str | None) -> Factor:
+    if bench is None or len(bench) < 70:
+        return Factor("relative", "相對強弱", None, "無基準資料")
+    parts, details = [], []
+    joined = pd.concat([close, bench], axis=1, join="inner").dropna()
+    for days, label in ((63, "3 個月"), (126, "6 個月"), (252, "1 年")):
+        if len(joined) > days:
+            a = joined.iloc[-1, 0] / joined.iloc[-1 - days, 0] - 1
+            b = joined.iloc[-1, 1] / joined.iloc[-1 - days, 1] - 1
+            parts.append(_lin(a - b, -0.25, 0.25))
+            details.append(f"{label}超額報酬 {(a - b) * 100:+.1f}%（vs {bench_name}）")
+    if not parts:
+        return Factor("relative", "相對強弱", None, "資料不足")
+    score = float(np.mean(parts))
+    comment = "強於大盤" if score >= 60 else "弱於大盤" if score <= 40 else "與大盤同步"
+    return Factor("relative", "相對強弱", score, comment, details)
+
+
+def fundamental_factor(exp: dict | None) -> Factor:
+    if not exp:
+        return Factor("fundamental", "基本面品質", None, "無財務資料（ETF / 加密貨幣通常沒有）")
+    parts, details = [], []
+
+    def use(key, label, lo, hi, fmt):
+        v = exp.get(key)
+        if isinstance(v, (int, float)):
+            parts.append(_lin(v, lo, hi))
+            details.append(f"{label} {fmt(v)}")
+
+    pct = lambda v: f"{v * 100:.1f}%"  # noqa: E731
+    use("returnOnEquity", "ROE", 0, 0.25, pct)
+    use("profitMargins", "淨利率", 0, 0.25, pct)
+    use("revenueGrowth", "營收成長", -0.05, 0.25, pct)
+    use("earningsGrowth", "盈餘成長", -0.1, 0.3, pct)
+    use("debtToEquity", "負債權益比", 200, 30, lambda v: f"{v:.0f}%")  # 越低越好
+    use("currentRatio", "流動比率", 0.8, 2.0, lambda v: f"{v:.2f}")
+    fcf = exp.get("freeCashflow")
+    if isinstance(fcf, (int, float)):
+        parts.append(80 if fcf > 0 else 20)
+        details.append("自由現金流為正" if fcf > 0 else "自由現金流為負")
+    if len(parts) < 2:
+        return Factor("fundamental", "基本面品質", None, "財務資料不足")
+    score = float(np.mean(parts))
+    comment = "體質優良" if score >= 65 else "體質偏弱" if score <= 35 else "體質普通"
+    return Factor("fundamental", "基本面品質", score, comment, details)
+
+
 # 不同投資期間的權重
 HORIZON_WEIGHTS = {
-    "short": {"trend": 0.25, "momentum": 0.45, "risk": 0.10, "valuation": 0.0, "sentiment": 0.20},
-    "mid": {"trend": 0.30, "momentum": 0.20, "risk": 0.20, "valuation": 0.20, "sentiment": 0.10},
-    "long": {"trend": 0.15, "momentum": 0.05, "risk": 0.40, "valuation": 0.40, "sentiment": 0.0},
+    "short": {
+        "trend": 0.20,
+        "momentum": 0.35,
+        "relative": 0.15,
+        "risk": 0.10,
+        "valuation": 0.0,
+        "fundamental": 0.0,
+        "sentiment": 0.20,
+    },
+    "mid": {
+        "trend": 0.20,
+        "momentum": 0.15,
+        "relative": 0.15,
+        "risk": 0.15,
+        "valuation": 0.15,
+        "fundamental": 0.10,
+        "sentiment": 0.10,
+    },
+    "long": {
+        "trend": 0.10,
+        "momentum": 0.0,
+        "relative": 0.10,
+        "risk": 0.25,
+        "valuation": 0.25,
+        "fundamental": 0.30,
+        "sentiment": 0.0,
+    },
 }
 HORIZON_LABEL = {
     "short": "短線（數日～數週）",
@@ -267,11 +338,166 @@ def trade_plan(ind: pd.DataFrame, exp: dict | None) -> dict:
     return plan
 
 
+# ---------------------------------------------------------------- 進階：信心、情境、適合度、檢查清單、歷史
+PROFILE = {
+    "conservative": {"label": "保守型", "max_rr": 2, "cap": 0.05},
+    "balanced": {"label": "穩健型", "max_rr": 4, "cap": 0.10},
+    "aggressive": {"label": "積極型", "max_rr": 5, "cap": 0.20},
+}
+
+
+def confidence(factors: dict[str, Factor]) -> dict:
+    scores = [f.score for f in factors.values() if f.score is not None]
+    coverage = len(scores) / len(factors)
+    spread = float(np.std(scores)) if len(scores) > 1 else 0.0
+    # 資料越完整、各面向越一致，信心越高
+    value = _clip(coverage * 100 - max(0, spread - 15) * 1.5)
+    level = "高" if value >= 70 else "中" if value >= 45 else "低"
+    notes = [f"{len(scores)}/{len(factors)} 個面向有資料"]
+    notes.append("各面向看法分歧" if spread > 25 else "各面向看法大致一致")
+    return {"value": round(value, 1), "level": level, "notes": notes}
+
+
+def scenarios(close: pd.Series) -> list[dict]:
+    """以近一年波動做 ±1σ 價格區間，並統計全部歷史同長度期間的上漲機率。"""
+    rets = np.log(close).diff().dropna()
+    sigma = float(rets.tail(252).std(ddof=1)) if len(rets) > 20 else 0.0
+    last = float(close.iloc[-1])
+    out = []
+    for days, label in ((21, "1 個月"), (63, "3 個月"), (252, "1 年")):
+        band = sigma * np.sqrt(days)
+        hist = (close.shift(-days) / close - 1).dropna()
+        out.append(
+            {
+                "horizon": label,
+                "bear": last * float(np.exp(-band)),
+                "base": last,
+                "bull": last * float(np.exp(band)),
+                "band_pct": float(np.exp(band) - 1),
+                "prob_up": float((hist > 0).mean()) if len(hist) >= 20 else None,
+                "median_return": float(hist.median()) if len(hist) >= 20 else None,
+                "samples": int(len(hist)),
+            }
+        )
+    return out
+
+
+def suitability(profile_key: str, vol_1y: float | None, plan: dict) -> dict:
+    from app.services.risk import risk_grade
+
+    prof = PROFILE.get(profile_key, PROFILE["balanced"])
+    if vol_1y is None:
+        return {
+            "profile": prof["label"],
+            "rr": None,
+            "suitable": None,
+            "max_weight": prof["cap"],
+            "message": "資料不足，無法判斷風險等級。",
+        }
+    rr, level = risk_grade(vol_1y)
+    rr_n = int(rr[2])
+    suitable = rr_n <= prof["max_rr"]
+    atr_cap = plan.get("max_position_pct") or 1.0
+    cap = min(prof["cap"], atr_cap) if suitable else min(prof["cap"] / 2, atr_cap)
+    msg = (
+        f"{rr}（{level}）在{prof['label']}可承受範圍內，建議單一部位不超過 {cap * 100:.0f}%。"
+        if suitable
+        else f"{rr}（{level}）高於{prof['label']}建議的 RR{prof['max_rr']}，若仍要持有，部位宜降到 {cap * 100:.0f}% 以下。"
+    )
+    return {
+        "profile": prof["label"],
+        "rr": rr,
+        "suitable": suitable,
+        "max_weight": cap,
+        "message": msg,
+    }
+
+
+def checklist(ind: pd.DataFrame, factors: dict[str, Factor], plan: dict) -> dict:
+    last = ind.iloc[-1]
+    ok = pd.notna
+
+    def item(label, cond):
+        return {"label": label, "ok": None if cond is None else bool(cond)}
+
+    upside = None
+    if plan.get("target_price"):
+        upside = plan["target_price"] / plan["close"] - 1
+    rel = factors["relative"].score
+    entry = [
+        item("股價站上季線（SMA60）", last.close > last.sma60 if ok(last.sma60) else None),
+        item(
+            "月線在季線之上", last.sma20 > last.sma60 if ok(last.sma20) and ok(last.sma60) else None
+        ),
+        item("MACD 柱狀體為正", last.macd_hist > 0 if ok(last.macd_hist) else None),
+        item("RSI 介於 40～70（不過熱也不弱）", 40 <= last.rsi14 <= 70 if ok(last.rsi14) else None),
+        item("強於大盤", rel >= 50 if rel is not None else None),
+        item("分析師目標價高於現價", upside > 0 if upside is not None else None),
+    ]
+    exit_ = [
+        item(
+            f"跌破 ATR 停損價 {plan['stop_loss']:.2f}" if plan.get("stop_loss") else "跌破停損價",
+            last.close < plan["stop_loss"] if plan.get("stop_loss") else None,
+        ),
+        item("跌破季線", last.close < last.sma60 if ok(last.sma60) else None),
+        item("RSI 高於 80（過熱）", last.rsi14 > 80 if ok(last.rsi14) else None),
+        item(
+            "KD 高檔死亡交叉",
+            (last.k < last.d and last.k > 80) if ok(last.k) and ok(last.d) else None,
+        ),
+    ]
+    passed = sum(1 for e in entry if e["ok"])
+    known = sum(1 for e in entry if e["ok"] is not None)
+    triggered = [e["label"] for e in exit_ if e["ok"]]
+    return {
+        "entry": entry,
+        "exit": exit_,
+        "entry_passed": passed,
+        "entry_known": known,
+        "exit_triggered": triggered,
+    }
+
+
+def score_history(
+    ind: pd.DataFrame, bench: pd.Series | None, risk_free: float, weeks: int = 52
+) -> list[dict]:
+    """過去一年每週的技術面分數（趨勢＋動能＋相對強弱＋風險；估值、情緒無歷史資料）"""
+    out = []
+    n = len(ind)
+    step = 5
+    for end in range(max(200, n - weeks * step), n + 1, step):
+        sl = ind.iloc[:end]
+        close = sl["close"]
+        b = bench.loc[bench.index <= close.index[-1]] if bench is not None else None
+        fs = {
+            f.key: f
+            for f in (
+                trend_factor(sl),
+                momentum_factor(sl),
+                risk_factor(close, risk_free),
+                relative_factor(close, b, ""),
+            )
+        }
+        w = {"trend": 0.3, "momentum": 0.3, "relative": 0.2, "risk": 0.2}
+        used = {k: v for k, v in w.items() if fs[k].score is not None}
+        if not used:
+            continue
+        tot = sum(used.values())
+        score = sum(fs[k].score * v / tot for k, v in used.items())
+        out.append(
+            {"date": close.index[-1], "score": round(score, 1), "close": float(close.iloc[-1])}
+        )
+    return out
+
+
 def build_rating(
     ind: pd.DataFrame,
     risk_free: float,
     expectations: dict | None,
     news_scores: list[float],
+    bench: pd.Series | None = None,
+    bench_name: str | None = None,
+    risk_profile: str = "balanced",
 ) -> dict:
     close = ind["close"]
     factors = {
@@ -279,8 +505,10 @@ def build_rating(
         for f in (
             trend_factor(ind),
             momentum_factor(ind),
+            relative_factor(close, bench, bench_name),
             risk_factor(close, risk_free),
             valuation_factor(expectations, float(close.iloc[-1])),
+            fundamental_factor(expectations),
             sentiment_factor(news_scores),
         )
     }
@@ -289,14 +517,14 @@ def build_rating(
 
     horizons = []
     for key in ("short", "mid", "long"):
-        s, _ = weighted(factors, HORIZON_WEIGHTS[key])
+        sc, _ = weighted(factors, HORIZON_WEIGHTS[key])
         horizons.append(
             {
                 "key": key,
                 "label": HORIZON_LABEL[key],
-                "score": round(s, 1),
-                "rating": label(s)[0],
-                "advice": horizon_advice(key, s, factors),
+                "score": round(sc, 1),
+                "rating": label(sc)[0],
+                "advice": horizon_advice(key, sc, factors),
             }
         )
 
@@ -315,10 +543,15 @@ def build_rating(
         risks.append(f"日均波幅 {last.atr14 / last.close * 100:.1f}%，波動劇烈，宜降低部位")
     missing = [f.name for f in factors.values() if f.score is None]
 
+    plan = trade_plan(ind, expectations)
+    rets = close.pct_change().dropna().tail(252)
+    vol_1y = float(rets.std(ddof=1) * np.sqrt(TRADING_DAYS)) if len(rets) > 20 else None
+
     return {
         "score": round(overall, 1),
         "rating": lab,
         "rating_code": code,
+        "confidence": confidence(factors),
         "factors": [
             {
                 "key": f.key,
@@ -334,5 +567,9 @@ def build_rating(
         "strengths": strengths,
         "risks": risks,
         "missing": missing,
-        "plan": trade_plan(ind, expectations),
+        "plan": plan,
+        "scenarios": scenarios(close),
+        "suitability": suitability(risk_profile, vol_1y, plan),
+        "checklist": checklist(ind, factors, plan),
+        "history": score_history(ind, bench, risk_free),
     }

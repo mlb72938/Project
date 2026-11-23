@@ -1,0 +1,52 @@
+# promtool test rules deploy/prometheus/alerts.test.yml —— 驗證告警規則會在正確條件觸發
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="backend", instance="backend:8000"}'
+        values: "1 1 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: BackendDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: BackendDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: backend, instance: "backend:8000" }
+            exp_annotations:
+              summary: "後端 API 無回應"
+              description: "Prometheus 已 1 分鐘無法抓取 backend:8000/metrics。請檢查 docker compose ps / logs backend。"
+
+  - interval: 1m
+    input_series:
+      # 每分鐘 100 個請求，其中 10 個 5xx（10% > 5%）
+      - series: 'finapp_http_requests_total{method="GET", route="/api/assets", status="200"}'
+        values: "0+90x15"
+      - series: 'finapp_http_requests_total{method="GET", route="/api/assets", status="500"}'
+        values: "0+10x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "API 5xx 錯誤率過高"
+              description: "近 5 分鐘 5xx 比例 10%（門檻 5%）。"
+
+  - interval: 1m
+    input_series:
+      - series: 'finapp_crawl_last_success_age_seconds{job="market_news"}'
+        values: "11000+60x20"
+      - series: 'finapp_crawl_last_success_age_seconds{job="market_overview"}'
+        values: "600x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CrawlerStale
+        exp_alerts:
+          - exp_labels: { severity: warning, job: market_news }
+            exp_annotations:
+              summary: "爬蟲 market_news 超過 3 小時沒有成功"
+              description: "距上次成功 3h 18m 20s。檢查 make crawler-logs 與網路連線。"
