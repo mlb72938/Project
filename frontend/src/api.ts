@@ -415,6 +415,33 @@ export interface EtfHolding {
   weight: number;
 }
 
+/** 台股 ETF 官方資料（TWSE / TPEx） */
+export interface TwEtf {
+  code: string;
+  name: string;
+  market: "TWSE" | "TPEx" | string;
+  category: string;
+  index_name: string;
+  issuer: string;
+  manager: string;
+  inception_date: string | null;
+  listing_date: string | null;
+  has_foreign: boolean | null;
+  units: number | null;
+  nav: number | null;
+  nav_estimate: number | null;
+  price: number | null;
+  /** 折溢價（%，例如 0.49 代表溢價 0.49%） */
+  premium_pct: number | null;
+  quote_date: string | null;
+  aum: number | null;
+  holders: number | null;
+  dividends: { ex_date: string; pay_date: string | null; amount: number | null }[];
+  dividend_12m: number | null;
+  dividend_yield: number | null;
+  fetched_at: string;
+}
+
 export interface EtfProfile {
   symbol: string;
   name: string;
@@ -431,6 +458,7 @@ export interface EtfProfile {
   top10_weight: number | null;
   top1_weight: number | null;
   hhi_top10: number | null;
+  tw: TwEtf | null;
 }
 
 export interface EtfCompare {

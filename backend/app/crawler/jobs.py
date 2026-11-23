@@ -8,8 +8,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.crawler import etf, feeds, market, sentiment
-from app.models import Asset, CrawlRun, EtfProfile, NewsArticle, WatchlistItem
+from app.crawler import etf, feeds, market, sentiment, twse
+from app.models import Asset, CrawlRun, EtfProfile, NewsArticle, TwEtfInfo, WatchlistItem
 from app.services import prices
 
 logger = logging.getLogger(__name__)
@@ -176,9 +176,24 @@ def reclassify_assets(db: Session, limit: int = 50) -> CrawlRun:
     return _run(db, "reclassify_assets", work)
 
 
+def tw_etf_info_due(db: Session) -> bool:
+    last = db.scalar(select(func.max(TwEtfInfo.fetched_at)))
+    if last is None:
+        return True
+    last = last if last.tzinfo else last.replace(tzinfo=UTC)
+    return datetime.now(UTC) - last >= timedelta(hours=get_settings().tw_etf_refresh_hours)
+
+
+def refresh_tw_etf_info(db: Session) -> CrawlRun:
+    """台股 ETF 官方資料（TWSE / TPEx）：淨值、折溢價、規模、受益人數、配息、基金類型"""
+    return _run(db, "tw_etf_info", lambda: twse.refresh(db))
+
+
 def run_all(db: Session) -> list[CrawlRun]:
-    runs = [
-        reclassify_assets(db),  # 先修正類型，後面的 ETF 更新才會包含被誤記成股票的 ETF
+    runs = [reclassify_assets(db)]  # 先修正類型，後面的 ETF 更新才會包含被誤記成股票的 ETF
+    if tw_etf_info_due(db):
+        runs.append(refresh_tw_etf_info(db))
+    runs += [
         refresh_market_overview(db),
         crawl_market_news(db),
         crawl_industry_news(db),

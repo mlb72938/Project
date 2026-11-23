@@ -110,7 +110,19 @@
 - **比較 2–5 檔 ETF**：持股重疊度矩陣、成分股對照表、產業配置圖、累積績效與風險報酬，並自動給出結論（重疊過高、費用差異、集中度）。
 - **持股查詢**：查一檔股票被哪些 ETF 持有，以及權重。
 - **穿透分析**（投資組合頁）：把 ETF 拆成成分股，與直接持股合併，算出實際曝險與重複持有。
-- **資料限制**：Yahoo 只提供前十大持股，重疊度與穿透分析都以此為準，畫面上有標示。
+- **台股 ETF 官方資料**（臺灣證券交易所，上市與上櫃皆有，爬蟲每 6 小時更新）：
+
+  | 來源 | 內容 |
+  |---|---|
+  | TWSE OpenAPI `t187ap47_L` | 基金類型、追蹤指數、成立與上市日、經理人、是否含國外成分 |
+  | ETF e添富 | 發行投信、受益人數 |
+  | MIS `all_etf.txt` | 已發行單位數、淨值、預估淨值、折溢價（規模 = 單位數 × 淨值） |
+  | ETF 分配收益 | 近 12 次配息的除息日、發放日、金額；計算近 12 個月殖利率 |
+
+  - 台股 ETF 的名稱、發行投信、規模以官方資料為準；觀察清單的子類型也會以官方「基金類型」補上。
+  - 債券 ETF 等 Yahoo 沒有成分股的台股 ETF，仍可查詢與比較（重疊度以 0 計並提示）。
+  - 只輸入代號（例如 `00679B`）即可，會自動對應到上市 `.TW` 或上櫃 `.TWO`。
+- **資料限制**：Yahoo 只提供前十大持股，重疊度與穿透分析都以此為準，畫面上有標示；TWSE / TPEx 不公布 ETF 成分股。
 
 ### 外觀
 - **主題**：跟隨系統、淺色、深色三種模式，可選 5 種強調色。切換時顏色平滑過渡，載入前就套用，不會閃白。
@@ -137,7 +149,7 @@ flowchart LR
   B -->|行情 / 分析師預期| Y
 ```
 
-主要資料表：`users`、`watchlist_items`、`assets`、`price_bars`、`holdings`、`audit_logs`、`news_articles`、`market_indicators`、`analyst_snapshots`、`crawl_runs`。
+主要資料表：`users`、`watchlist_items`、`assets`、`price_bars`、`holdings`、`audit_logs`、`news_articles`、`market_indicators`、`analyst_snapshots`、`etf_profiles`、`tw_etf_info`、`crawl_runs`。
 
 ```mermaid
 flowchart LR
