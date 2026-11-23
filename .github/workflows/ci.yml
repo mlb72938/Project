@@ -125,7 +125,8 @@ jobs:
       - name: Prometheus scrapes backend
         run: |
           for i in $(seq 1 20); do
-            if curl -fsS 'http://localhost:9090/api/v1/query?query=up{job="backend"}' \
+            # 用 -G --data-urlencode：curl 會把網址裡的 {} 當成 glob 展開，PromQL 變成 upjob="backend" → 400
+            if curl -fsS -G http://localhost:9090/api/v1/query --data-urlencode 'query=up{job="backend"}' \
                | jq -e '.data.result[0].value[1] == "1"' >/dev/null; then echo ok; exit 0; fi
             sleep 3
           done
