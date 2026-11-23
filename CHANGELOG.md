@@ -2,6 +2,16 @@
 
 本檔由 [release-please](https://github.com/googleapis/release-please) 依 Conventional Commits 自動產生，請勿手動編輯。
 
+## [1.1.1](https://github.com/mlb72938/Project/compare/v1.1.0...v1.1.1) (2026-11-23)
+
+
+### 建置
+
+* **deps-dev:** Bump typescript from 5.6.3 to 7.0.2 in /frontend ([fd89fd2](https://github.com/mlb72938/Project/commit/fd89fd23fe036bcec63bffd5ff483c67b3b6f3ef))
+* **deps:** Bump docker/setup-buildx-action from 3 to 4 ([e910b60](https://github.com/mlb72938/Project/commit/e910b60dcbebad00d5ff5f9ea1921dda58a006db))
+* **deps:** Bump react-router-dom from 6.28.0 to 7.18.6 in /frontend ([7a0de3b](https://github.com/mlb72938/Project/commit/7a0de3b37dbdf7d84d232548b01b7df64bdd52f0))
+* **deps:** Bump recharts from 2.13.3 to 3.11.0 in /frontend ([85eaaea](https://github.com/mlb72938/Project/commit/85eaaea37fcab02924d0b780b5a9f7eb4b01815f))
+
 ## [1.1.0](https://github.com/mlb72938/Project/compare/v1.0.0...v1.1.0) (2026-11-23)
 
 
