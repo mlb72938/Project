@@ -51,6 +51,10 @@ class Asset(Base):
     symbol: Mapped[str] = mapped_column(String(20), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(200), default="")
     asset_type: Mapped[str] = mapped_column(String(20), default="stock")
+    # 子類型（例如台股 ETF 的槓桿 / 反向 / 債券）、交易所、類型來源（auto / user / default）
+    asset_subtype: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    exchange: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    type_source: Mapped[str] = mapped_column(String(10), default="user", server_default="user")
     currency: Mapped[str] = mapped_column(String(10), default="USD")
     data_source: Mapped[str] = mapped_column(String(20), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

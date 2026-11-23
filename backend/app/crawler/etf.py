@@ -158,18 +158,10 @@ def _yfinance_profile(symbol: str) -> dict:
 
 
 def fetch_profile(symbol: str) -> dict:
-    s = get_settings()
-    if s.market_data_provider == "demo":
+    """抓取 ETF 資料。真實模式下失敗就拋出例外，不用模擬持股填補（見 get_profile 的快取處理）。"""
+    if get_settings().market_data_provider == "demo":
         return _demo_profile(symbol)
-    try:
-        return _yfinance_profile(symbol)
-    except NotAnEtf:
-        raise
-    except Exception as exc:
-        if not s.fallback_to_demo:
-            raise
-        logger.warning("ETF %s 資料抓取失敗（%s），改用 demo", symbol, exc)
-        return _demo_profile(symbol)
+    return _yfinance_profile(symbol)
 
 
 def get_profile(
@@ -194,6 +186,13 @@ def get_profile(
             "asset_classes": {},
             "data_source": "none",
         }
+    except Exception as exc:
+        # 暫時抓不到：有舊資料就沿用（下次再更新），沒有才往上拋
+        if row is None:
+            raise
+        db.rollback()
+        logger.warning("ETF %s 更新失敗，沿用 %s 的快取：%s", symbol, row.fetched_at, exc)
+        return row
     if row is None:
         row = EtfProfile(symbol=symbol)
         db.add(row)

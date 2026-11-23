@@ -18,12 +18,24 @@ class MarketDataError(Exception):
     pass
 
 
+class SymbolNotFound(MarketDataError):
+    """資料來源查無此代號（與暫時性的連線錯誤區分）。suggestions 為可能的正確代號。"""
+
+    def __init__(self, symbol: str, suggestions: list[str] | None = None):
+        self.symbol = symbol
+        self.suggestions = suggestions or []
+        hint = f"，是否要找 {'、'.join(self.suggestions)}？" if self.suggestions else ""
+        super().__init__(f"查無代號 {symbol}{hint}")
+
+
 @dataclass
 class FetchResult:
     frame: pd.DataFrame  # index: date, columns: open/high/low/close/volume
     name: str
     currency: str
     source: str
+    instrument_type: str | None = None  # yfinance：EQUITY / ETF / INDEX / CRYPTOCURRENCY / ...
+    exchange: str = ""
 
 
 def _demo_history(symbol: str, period: str) -> FetchResult:
@@ -49,7 +61,8 @@ def _demo_history(symbol: str, period: str) -> FetchResult:
         },
         index=dates.date,
     )
-    return FetchResult(frame, f"{symbol.upper()} (Demo)", "USD", "demo")
+    tw = symbol.upper().endswith((".TW", ".TWO"))
+    return FetchResult(frame, f"{symbol.upper()} (Demo)", "TWD" if tw else "USD", "demo")
 
 
 def _yfinance_history(symbol: str, period: str) -> FetchResult:
@@ -58,27 +71,46 @@ def _yfinance_history(symbol: str, period: str) -> FetchResult:
     ticker = yf.Ticker(symbol)
     df = ticker.history(period=period, interval="1d", auto_adjust=True)
     if df is None or df.empty:
-        raise MarketDataError(f"查無 {symbol} 的行情資料")
+        raise SymbolNotFound(symbol.upper())
     df = df.rename(columns=str.lower)[["open", "high", "low", "close", "volume"]].dropna()
     df.index = pd.to_datetime(df.index).date
-    name, currency = symbol.upper(), "USD"
-    try:
-        info = ticker.fast_info
-        currency = getattr(info, "currency", None) or currency
-        name = (ticker.info or {}).get("shortName") or name
-    except Exception:  # noqa: BLE001 - metadata is optional
-        pass
-    return FetchResult(df, name, currency, "yfinance")
+    # chart API 的 metadata 已含名稱、幣別、商品類型，不需再呼叫較慢的 ticker.info
+    meta = getattr(ticker, "history_metadata", None) or {}
+    return FetchResult(
+        df,
+        meta.get("longName") or meta.get("shortName") or symbol.upper(),
+        meta.get("currency") or "USD",
+        "yfinance",
+        instrument_type=meta.get("instrumentType"),
+        exchange=meta.get("fullExchangeName") or meta.get("exchangeName") or "",
+    )
 
 
 def fetch_history(symbol: str, period: str = "1y") -> FetchResult:
-    settings = get_settings()
-    if settings.market_data_provider == "demo":
+    """抓取日 K。查無代號拋出 SymbolNotFound，其他錯誤拋出 MarketDataError。
+
+    真實模式下不會改用模擬資料：查不到的代號若用模擬資料建立，會變成看起來正常的假商品；
+    已快取的商品暫時抓不到時，由呼叫端保留舊資料（見 prices.load_prices）。
+    """
+    if get_settings().market_data_provider == "demo":
         return _demo_history(symbol, period)
     try:
         return _yfinance_history(symbol, period)
+    except MarketDataError:
+        raise
     except Exception as exc:
-        if settings.fallback_to_demo:
-            logger.warning("yfinance 取得 %s 失敗（%s），改用 demo 資料", symbol, exc)
-            return _demo_history(symbol, period)
-        raise MarketDataError(str(exc)) from exc
+        raise MarketDataError(f"{symbol}：{exc}") from exc
+
+
+def search_symbols(query: str, limit: int = 3) -> list[str]:
+    """代號建議（例如 APPL → AAPL）。失敗時回傳空清單，不影響主要流程。"""
+    if get_settings().market_data_provider == "demo":
+        return []
+    try:
+        import yfinance as yf
+
+        quotes = yf.Search(query, max_results=limit, news_count=0).quotes or []
+        return [q["symbol"] for q in quotes if q.get("symbol")][:limit]
+    except Exception as exc:  # noqa: BLE001 - 建議是選用功能
+        logger.info("代號搜尋 %s 失敗：%s", query, exc)
+        return []

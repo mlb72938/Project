@@ -1,10 +1,28 @@
 export type Period = "3mo" | "6mo" | "1y" | "2y" | "5y";
 
+export type AssetType = "stock" | "etf" | "crypto" | "fund" | "index" | "fx" | "futures" | "other";
+
+export const TYPE_LABEL: Record<string, string> = {
+  stock: "股票",
+  etf: "ETF",
+  crypto: "加密貨幣",
+  fund: "基金",
+  index: "指數",
+  fx: "匯率",
+  futures: "期貨",
+  other: "其他",
+};
+
 export interface Asset {
   id: number;
   symbol: string;
   name: string;
   asset_type: string;
+  /** 子類型，例如台股 ETF 的槓桿、反向、債券、主動式 */
+  asset_subtype: string;
+  exchange: string;
+  /** auto = 由資料來源或代號規則判斷；user = 使用者指定；default = 無從判斷 */
+  type_source: string;
   currency: string;
   data_source: string;
   updated_at: string | null;
@@ -471,8 +489,9 @@ export const api = {
   optimize: (symbols: string[], period: string, max_weight: number) =>
     request<OptimizeResult>("/api/portfolio/optimize", json("POST", { symbols, period, max_weight })),
   listAssets: () => request<Asset[]>("/api/assets"),
-  addAsset: (symbol: string, asset_type: string) =>
-    request<Asset>("/api/assets", json("POST", { symbol, asset_type })),
+  /** asset_type 省略 = 自動判斷（只在資料來源判斷不出來時才採用指定值） */
+  addAsset: (symbol: string, asset_type?: AssetType) =>
+    request<Asset>("/api/assets", json("POST", { symbol, asset_type: asset_type ?? null })),
   deleteAsset: (symbol: string) =>
     request<void>(`/api/assets/${encodeURIComponent(symbol)}`, { method: "DELETE" }),
   refreshAsset: (symbol: string) =>

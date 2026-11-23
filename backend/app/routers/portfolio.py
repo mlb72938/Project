@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.config import get_settings
 from app.database import get_db
 from app.models import Holding, User
+from app.routers.assets import ensure_asset_http
 from app.schemas import (
     HoldingCreate,
     HoldingOut,
@@ -15,7 +16,6 @@ from app.schemas import (
 )
 from app.security import get_current_user
 from app.services import analytics, optimizer, prices
-from app.services.market_data import MarketDataError
 
 router = APIRouter(prefix="/api/portfolio", tags=["portfolio"])
 
@@ -85,10 +85,7 @@ def summary(user: User = Depends(get_current_user), db: Session = Depends(get_db
 def add_holding(
     payload: HoldingCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
-    try:
-        asset = prices.ensure_asset(db, payload.symbol)
-    except MarketDataError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    asset = ensure_asset_http(db, payload.symbol)
     h = Holding(
         user_id=user.id,
         asset=asset,
@@ -146,11 +143,8 @@ def optimize(
         )
     closes = {}
     for sym in symbols:
-        try:
-            asset = prices.ensure_asset(db, sym)
-        except MarketDataError as exc:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"{sym}：{exc}") from exc
-        closes[sym] = prices.load_close(db, asset, payload.period)
+        asset = ensure_asset_http(db, sym)
+        closes[asset.symbol] = prices.load_close(db, asset, payload.period)
 
     in_scope = {s: v for s, v in values.items() if s in closes}
     total = sum(in_scope.values())

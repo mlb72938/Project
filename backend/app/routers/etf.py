@@ -13,6 +13,23 @@ from app.services.market_data import MarketDataError
 
 router = APIRouter(prefix="/api/etf", tags=["etf"])
 
+TYPE_LABEL = {
+    "stock": "股票",
+    "etf": "ETF",
+    "crypto": "加密貨幣",
+    "fund": "基金",
+    "index": "指數",
+    "fx": "匯率",
+    "futures": "期貨",
+    "other": "其他",
+}
+FUND_TYPES = ("etf", "fund")
+
+
+def _known_non_fund(asset) -> bool:
+    """目錄中已自動判定為非 ETF / 基金的商品（不必再向資料來源查成分股）"""
+    return asset is not None and asset.type_source == "auto" and asset.asset_type not in FUND_TYPES
+
 
 def _out(p: EtfProfile) -> EtfProfileOut:
     return EtfProfileOut(
@@ -33,7 +50,16 @@ def _out(p: EtfProfile) -> EtfProfileOut:
 
 
 def _load(db: Session, symbol: str, refresh: bool = False) -> EtfProfile:
-    p = etf_svc.get_profile(db, symbol, force=refresh)
+    asset = prices.find_asset(db, symbol)
+    if _known_non_fund(asset):
+        label = TYPE_LABEL.get(asset.asset_type, asset.asset_type)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{asset.symbol} 是{label}，不是 ETF")
+    try:
+        p = etf_svc.get_profile(db, asset.symbol if asset else symbol, force=refresh)
+    except Exception as exc:  # noqa: BLE001 - 資料來源錯誤種類很多，一律回報 502
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, f"ETF 資料來源暫時無法連線：{exc}"
+        ) from exc
     if not etf_svc.is_etf(p):
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, f"{symbol.upper()} 不是 ETF，或查無成分股資料"
@@ -67,8 +93,8 @@ def profile(
 def compare(
     payload: EtfCompareIn, _: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
-    symbols = list(dict.fromkeys(s.strip().upper() for s in payload.symbols))
-    profiles = [_load(db, s) for s in symbols]
+    profiles = list({p.symbol: p for p in (_load(db, s) for s in payload.symbols)}.values())
+    symbols = [p.symbol for p in profiles]
 
     matrix = {
         a.symbol: {
@@ -152,8 +178,8 @@ def lookthrough(user: User = Depends(get_current_user), db: Session = Depends(ge
             continue
         value = h.quantity * last
         total += value
-        p = etf_svc.get_profile(db, h.asset.symbol)
-        if etf_svc.is_etf(p):
+        p = None if _known_non_fund(h.asset) else etf_svc.get_profile(db, h.asset.symbol)
+        if p is not None and etf_svc.is_etf(p):
             etf_value += value
             covered = 0.0
             for c in p.holdings:

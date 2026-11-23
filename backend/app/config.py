@@ -12,7 +12,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://finapp:finapp@localhost:5432/finapp"
     # yfinance：抓取 Yahoo Finance 真實資料；demo：產生可重現的模擬資料（離線開發 / 測試用）
     market_data_provider: str = "yfinance"
-    # 若真實資料抓取失敗，是否自動改用模擬資料
+    # 分析師預期資料抓取失敗時，是否改用模擬資料。
+    # 行情與 ETF 成分股不受此設定影響：查無代號一律拒絕，暫時抓不到則沿用快取。
     fallback_to_demo: bool = True
     risk_free_rate: float = 0.015
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:8080"]

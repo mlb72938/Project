@@ -72,7 +72,7 @@ def _benchmark_close(db: Session, symbol: str, benchmark: str | None):
     if bench == symbol.upper():
         return None, None
     try:
-        asset = prices.ensure_asset(db, bench, asset_type="index")
+        asset = prices.ensure_asset(db, bench)
         return bench, prices.load_prices(db, asset, None)["close"]
     except MarketDataError as exc:
         logger.warning("基準 %s 取得失敗：%s", bench, exc)

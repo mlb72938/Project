@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.crawler import etf, feeds, market, sentiment
 from app.models import Asset, CrawlRun, EtfProfile, NewsArticle, WatchlistItem
+from app.services import prices
 
 logger = logging.getLogger(__name__)
 
@@ -148,8 +149,36 @@ def refresh_etf_profiles(db: Session) -> CrawlRun:
     return _run(db, "etf_profiles", work)
 
 
+def reclassify_assets(db: Session, limit: int = 50) -> CrawlRun:
+    """重新抓取類型尚未由資料來源判斷的商品（舊版手動選類型留下的資料），讓類型自動修正。"""
+
+    def work() -> int:
+        stale = datetime.now(UTC) - prices.STALE_AFTER
+        pending = db.scalars(
+            select(Asset)
+            .where(
+                Asset.type_source != "auto",
+                Asset.data_source != "demo",
+                (Asset.updated_at.is_(None)) | (Asset.updated_at < stale),
+            )
+            .limit(limit)
+        ).all()
+        n = 0
+        for asset in pending:
+            try:
+                prices.refresh_prices(db, asset)
+                n += asset.type_source == "auto"
+            except Exception as exc:
+                db.rollback()
+                logger.warning("%s 類型更新失敗：%s", asset.symbol, exc)
+        return n
+
+    return _run(db, "reclassify_assets", work)
+
+
 def run_all(db: Session) -> list[CrawlRun]:
     runs = [
+        reclassify_assets(db),  # 先修正類型，後面的 ETF 更新才會包含被誤記成股票的 ETF
         refresh_market_overview(db),
         crawl_market_news(db),
         crawl_industry_news(db),
