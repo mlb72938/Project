@@ -22,4 +22,5 @@ LABEL org.opencontainers.image.title="fin-analyzer-frontend" \
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
-HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://localhost/ >/dev/null || exit 1
+# 用 127.0.0.1：Alpine 的 wget 會把 localhost 解析成 ::1
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1/ >/dev/null || exit 1

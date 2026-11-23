@@ -5,6 +5,9 @@
 #   公開網域（如 fin.example.com）              → TLS_MODE=你的 Email：自動向 Let's Encrypt 申請正式憑證
 {
 	email {$ACME_EMAIL:admin@localhost}
+	# 用 IP 連線時瀏覽器 / curl 不送 SNI，Caddy 在 Docker 內只看得到容器 IP 而找不到憑證（TLS internal error）。
+	# DEFAULT_SNI 由 docker-compose 從 SITE_ADDRESS 取出主機名稱。
+	default_sni {$DEFAULT_SNI:localhost}
 	servers {
 		metrics
 	}

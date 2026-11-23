@@ -42,6 +42,11 @@ services:
       SITE_ADDRESS: ${PUBLIC_URL:-https://localhost}
       TLS_MODE: ${TLS_MODE:-internal}
       ACME_EMAIL: ${ACME_EMAIL:-admin@localhost}
+    # 從 SITE_ADDRESS（如 https://192.168.56.10）取出主機名稱給 Caddyfile 的 default_sni
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - h="$${SITE_ADDRESS#*://}"; export DEFAULT_SNI="$${h%%[:/]*}";
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
     ports:
       - "80:80"
       - "443:443"
@@ -71,6 +76,12 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8080:80"
+    # 在 compose 指定健康檢查，舊版映像（HEALTHCHECK 用 localhost → ::1 會失敗）也能通過
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
     logging: *logging
 
   backend:
@@ -92,8 +103,16 @@ services:
     restart: unless-stopped
     command: ["python", "-m", "app.worker"]
     environment: *backend-env
+    # 映像內建的健康檢查打 :8000（crawler 沒有 HTTP 服務），這裡改成檢查能否連上資料庫。
+    # 不能用 disable：docker compose up --wait（make up、deploy.sh）遇到沒有健康檢查的服務會直接失敗。
+    # 爬取失敗不算不健康，由 Prometheus 的 CrawlerStale / CrawlerFailing 告警負責。
     healthcheck:
-      disable: true
+      test: ["CMD", "python", "-c", "from app.database import engine; engine.connect().close()"]
+      interval: 60s
+      timeout: 10s
+      start_period: 20s
+      start_interval: 3s
+      retries: 3
     depends_on:
       backend:
         condition: service_healthy   # 等 backend 完成資料庫遷移
