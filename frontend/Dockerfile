@@ -12,7 +12,7 @@ ENV VITE_APP_VERSION=$APP_VERSION \
 RUN npm run build
 
 # ---- runtime stage：nginx 提供靜態檔並反向代理 /api ----
-FROM nginx:1.27-alpine
+FROM nginx:1.31-alpine
 ARG APP_VERSION=dev
 ARG GIT_SHA=local
 LABEL org.opencontainers.image.title="fin-analyzer-frontend" \
