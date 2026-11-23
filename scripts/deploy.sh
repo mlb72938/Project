@@ -14,9 +14,11 @@ COMPOSE=(docker compose --profile monitoring)
 
 log() { echo "[$(date '+%F %T')] $*" | tee -a "$STATE_DIR/history.log"; }
 
+# 注意：up 是在 `if up ...` 裡呼叫，bash 在這種情況下會停用 set -e，所以每一步都要明確 return。
+# 否則 pull 失敗（例如 GHCR 未登入）時會沿用本機舊映像繼續，並誤報部署成功。
 up() {
-  TAG="$1" "${COMPOSE[@]}" pull --quiet backend frontend
-  TAG="$1" "${COMPOSE[@]}" up -d --no-build --remove-orphans --wait --wait-timeout 180
+  TAG="$1" "${COMPOSE[@]}" pull --quiet backend frontend || { log "拉取映像 $1 失敗（GHCR 是否已登入？）"; return 1; }
+  TAG="$1" "${COMPOSE[@]}" up -d --no-build --remove-orphans --wait --wait-timeout 180 || return 1
 }
 
 log "部署 $NEW_TAG（版本 $NEW_VERSION），目前版本：${PREV_TAG:-無}"
