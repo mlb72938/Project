@@ -4,9 +4,10 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.crawler import etf as etf_svc
+from app.crawler import twse
 from app.database import get_db
 from app.models import EtfProfile, Holding, User
-from app.schemas import EtfCompareIn, EtfCompareOut, EtfProfileOut, LookthroughOut
+from app.schemas import EtfCompareIn, EtfCompareOut, EtfProfileOut, LookthroughOut, TwEtfOut
 from app.security import get_current_user
 from app.services import analytics, prices
 from app.services.market_data import MarketDataError
@@ -31,14 +32,25 @@ def _known_non_fund(asset) -> bool:
     return asset is not None and asset.type_source == "auto" and asset.asset_type not in FUND_TYPES
 
 
-def _out(p: EtfProfile) -> EtfProfileOut:
+def _tw_out(db: Session, symbol: str) -> TwEtfOut | None:
+    info = twse.get(db, symbol) if twse.tw_symbol(symbol) else None
+    if info is None:
+        return None
+    out = TwEtfOut.model_validate(info)
+    out.dividend_12m, out.dividend_yield = twse.trailing_yield(info)
+    return out
+
+
+def _out(db: Session, p: EtfProfile) -> EtfProfileOut:
+    tw = _tw_out(db, p.symbol)
+    # 台股 ETF 以官方資料為準（Yahoo 的名稱是投信名稱、規模偶有錯誤）
     return EtfProfileOut(
         symbol=p.symbol,
-        name=p.name,
-        family=p.family or "",
-        category=p.category or "",
+        name=(tw.name if tw else "") or p.name,
+        family=(tw.issuer if tw else "") or p.family or "",
+        category=(tw.category if tw else "") or p.category or "",
         expense_ratio=p.expense_ratio,
-        total_assets=p.total_assets,
+        total_assets=(tw.aum if tw else None) or p.total_assets,
         turnover=p.turnover,
         holdings=p.holdings,
         sector_weights=p.sector_weights,
@@ -46,21 +58,37 @@ def _out(p: EtfProfile) -> EtfProfileOut:
         data_source=p.data_source,
         fetched_at=p.fetched_at,
         **etf_svc.concentration(p),
+        tw=tw,
     )
 
 
 def _load(db: Session, symbol: str, refresh: bool = False) -> EtfProfile:
     asset = prices.find_asset(db, symbol)
-    if _known_non_fund(asset):
+    target = asset.symbol if asset else symbol
+    info = twse.get(db, target) if twse.tw_symbol(target) else None
+    if asset is None and info is not None:
+        symbol = info.symbol  # 只輸入 00679B 也找得到 00679B.TWO
+    elif _known_non_fund(asset):
         label = TYPE_LABEL.get(asset.asset_type, asset.asset_type)
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{asset.symbol} 是{label}，不是 ETF")
     try:
-        p = etf_svc.get_profile(db, asset.symbol if asset else symbol, force=refresh)
+        p = etf_svc.get_profile(db, asset.symbol if asset else symbol.upper(), force=refresh)
     except Exception as exc:  # noqa: BLE001 - 資料來源錯誤種類很多，一律回報 502
+        if info is not None:  # Yahoo 連不上，但有官方資料：照常顯示（不寫入快取）
+            return EtfProfile(
+                symbol=info.symbol,
+                name=info.name,
+                holdings=[],
+                sector_weights={},
+                asset_classes={},
+                data_source="none",
+                fetched_at=info.fetched_at,
+            )
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, f"ETF 資料來源暫時無法連線：{exc}"
         ) from exc
-    if not etf_svc.is_etf(p):
+    # 有官方資料的台股 ETF 即使沒有成分股（例如債券 ETF）也可以查詢與比較
+    if not etf_svc.is_etf(p) and info is None:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, f"{symbol.upper()} 不是 ETF，或查無成分股資料"
         )
@@ -86,7 +114,7 @@ def profile(
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return _out(_load(db, symbol, refresh))
+    return _out(db, _load(db, symbol, refresh))
 
 
 @router.post("/compare", response_model=EtfCompareOut)
@@ -145,7 +173,7 @@ def compare(
     return EtfCompareOut(
         symbols=symbols,
         period=payload.period,
-        profiles=[_out(p) for p in profiles],
+        profiles=[_out(db, p) for p in profiles],
         overlap=matrix,
         holdings=holdings,
         sectors=sector_rows,

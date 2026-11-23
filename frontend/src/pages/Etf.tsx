@@ -7,7 +7,7 @@ import { GrowBar, SkeletonBlock } from "../components/motion";
 import PeriodPicker from "../components/PeriodPicker";
 
 const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
-const QUICK = ["0050.TW", "006208.TW", "00878.TW", "0056.TW", "SPY", "VOO", "QQQ", "VTI", "SCHD"];
+const QUICK = ["0050.TW", "006208.TW", "00878.TW", "0056.TW", "00679B.TWO", "SPY", "VOO", "QQQ", "VTI", "SCHD"];
 const TOOLTIP_STYLE = { background: "var(--panel)", border: "1px solid var(--border)" };
 
 const money = (v: number | null) => {
@@ -104,6 +104,20 @@ export default function Etf() {
       const dear = withFee.reduce((m, p) => ((p.expense_ratio ?? 0) > (m.expense_ratio ?? 0) ? p : m));
       out.push(`內扣費用最低：${cheap.symbol}（${pct(cheap.expense_ratio, 2)}）；最高：${dear.symbol}（${pct(dear.expense_ratio, 2)}）。長期持有時費用差距會複利放大。`);
     }
+    // 台股 ETF 官方資料：折溢價與配息
+    for (const p of data.profiles) {
+      const prem = p.tw?.premium_pct;
+      if (prem != null && Math.abs(prem) >= 1)
+        out.push(`${p.symbol} 目前${prem > 0 ? "溢價" : "折價"} ${Math.abs(prem).toFixed(2)}%，市價${prem > 0 ? "高於" : "低於"}淨值；${prem > 0 ? "此時買進的成本較高，" : ""}可等折溢價收斂再交易。`);
+    }
+    const withYield = data.profiles.filter((p) => p.tw?.dividend_yield != null && (p.tw?.dividend_12m ?? 0) > 0);
+    if (withYield.length >= 2) {
+      const top = withYield.reduce((m, p) => ((p.tw!.dividend_yield ?? 0) > (m.tw!.dividend_yield ?? 0) ? p : m));
+      out.push(`近 12 個月殖利率最高：${top.symbol}（${pct(top.tw!.dividend_yield, 2)}）。配息會從淨值扣除，請同時比較含息總報酬。`);
+    }
+    const noHoldings = data.profiles.filter((p) => p.holdings.length === 0).map((p) => p.symbol);
+    if (noHoldings.length)
+      out.push(`${noHoldings.join("、")} 沒有成分股資料（Yahoo 未提供，常見於債券 ETF），重疊度以 0 計，僅供參考。`);
     const conc = data.profiles.reduce((m, p) => ((p.top1_weight ?? 0) > (m.top1_weight ?? 0) ? p : m));
     if ((conc.top1_weight ?? 0) > 0.25)
       out.push(`${conc.symbol} 最大持股占 ${pct(conc.top1_weight, 0)}，個股集中度高，表現會高度受單一公司影響。`);
@@ -119,7 +133,7 @@ export default function Etf() {
     <section>
       <div className="title-row">
         <h1>ETF 比較工具</h1>
-        <span className="muted">自動抓取成分股、產業配置與費用率，比較重疊度與績效</span>
+        <span className="muted">自動抓取成分股、產業配置與費用率；台股 ETF 另有證交所的淨值、折溢價、受益人數與配息</span>
       </div>
 
       <div className="panel controls">
@@ -129,7 +143,7 @@ export default function Etf() {
             {pool.map((s) => (
               <button key={s} className={`chip ${selected.includes(s) ? "active" : ""}`} onClick={() => toggle(s)}>{s}</button>
             ))}
-            <input className="small" placeholder="其他代號，如 00919.TW" value={extra}
+            <input className="small" placeholder="其他代號，如 00919、00679B、VT" value={extra}
               onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addExtra()} aria-label="加入 ETF 代號" />
           </div>
         </div>
@@ -157,13 +171,23 @@ export default function Etf() {
                 </div>
                 <small className="muted ellipsis">{p.name}</small>
                 <dl>
+                  {p.tw?.index_name && <><dt>追蹤指數</dt><dd className="ellipsis" title={p.tw.index_name}>{p.tw.index_name}</dd></>}
                   <dt>內扣費用</dt><dd>{pct(p.expense_ratio, 2)}</dd>
                   <dt>規模</dt><dd>{money(p.total_assets)}</dd>
+                  {p.tw && <>
+                    <dt>淨值</dt><dd>{num(p.tw.nav, 2)}</dd>
+                    <dt>折溢價</dt><dd className={tone(p.tw.premium_pct)}>{p.tw.premium_pct == null ? "—" : `${p.tw.premium_pct > 0 ? "+" : ""}${p.tw.premium_pct.toFixed(2)}%`}</dd>
+                    {p.tw.holders != null && <><dt>受益人數</dt><dd>{num(p.tw.holders, 0)}</dd></>}
+                    {p.tw.dividends.length > 0 && <><dt>近 12 月配息</dt><dd>{num(p.tw.dividend_12m, 2)}（{pct(p.tw.dividend_yield, 2)}）</dd></>}
+                  </>}
                   <dt>周轉率</dt><dd>{pct(p.turnover, 0)}</dd>
                   <dt>前十大占比</dt><dd>{pct(p.top10_weight, 1)}</dd>
                   <dt>最大持股</dt><dd>{pct(p.top1_weight, 1)}</dd>
                 </dl>
-                <small className="muted ellipsis">{p.family || "—"}</small>
+                <small className="muted ellipsis">
+                  {p.family || "—"}
+                  {p.tw && ` · ${p.tw.market === "TPEx" ? "上櫃" : "上市"}${p.tw.category ? ` · ${p.tw.category}` : ""}`}
+                </small>
               </button>
             ))}
           </div>
