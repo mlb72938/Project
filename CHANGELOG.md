@@ -2,6 +2,19 @@
 
 本檔由 [release-please](https://github.com/googleapis/release-please) 依 Conventional Commits 自動產生，請勿手動編輯。
 
+## [1.2.0](https://github.com/mlb72938/Project/compare/v1.1.1...v1.2.0) (2026-11-24)
+
+
+### 新功能
+
+* official TWSE/TPEx data for Taiwan ETFs ([0a7d9b8](https://github.com/mlb72938/Project/commit/0a7d9b86d7a8c17c90cfaf7bcbb1f1f6941cd7cc))
+
+
+### 錯誤修正
+
+* detect asset types automatically and stop creating fake demo assets ([64fb2e7](https://github.com/mlb72938/Project/commit/64fb2e7a0d01674ddcfefab42d21f8de4abcf373))
+* **scripts:** install the latest Actions runner and upgrade stale installs ([c5cfc18](https://github.com/mlb72938/Project/commit/c5cfc18d5caa2da2de15f8a9b5fe2681b02b2ec8))
+
 ## [1.1.1](https://github.com/mlb72938/Project/compare/v1.1.0...v1.1.1) (2026-11-23)
 
 
