@@ -133,6 +133,10 @@ jobs:
     concurrency:
       group: deploy-production
       cancel-in-progress: false
+    env:
+      # runner 與部署者是同一個使用者：用獨立的 Docker 設定，login-action 結束時的 logout
+      # 才不會清掉 ~/.docker/config.json 中手動登入的 GHCR 憑證（否則同時手動部署會拉不到映像）
+      DOCKER_CONFIG: ${{ runner.temp }}/docker-config
     steps:
       - uses: docker/login-action@v4
         with:
@@ -142,11 +146,19 @@ jobs:
       - name: Deploy ${{ needs.meta.outputs.image_tag }}
         env:
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/finanalyzer' }}
+          EVENT: ${{ github.event_name }}
           REF: ${{ needs.meta.outputs.ref }}
           TAG: ${{ needs.meta.outputs.image_tag }}
           VERSION: ${{ needs.meta.outputs.version }}
         run: |
           # 部署目錄只用來放 compose 與設定檔；.env 與 .deploy/ 不在版本控制中，不受影響
           git -C "$DEPLOY_DIR" fetch --tags --prune origin
+          # 排隊中的舊 run（例如 runner 離線期間累積的）不部署：只部署 main 的最新 commit，
+          # 避免把舊映像部署到已經跑過新 migration 的資料庫上。正式版與手動部署不受此限制。
+          HEAD_SHA="$(git -C "$DEPLOY_DIR" rev-parse origin/main)"
+          if [ "$EVENT" = workflow_run ] && [ "$HEAD_SHA" != "$REF" ]; then
+            echo "::notice::略過 ${REF:0:7}：main 已前進到 ${HEAD_SHA:0:7}，由較新的 run 部署"
+            exit 0
+          fi
           git -C "$DEPLOY_DIR" checkout --force --detach "$REF"
           "$DEPLOY_DIR/scripts/deploy.sh" "$TAG" "$VERSION"

@@ -12,6 +12,13 @@ mkdir -p "$STATE_DIR"
 PREV_TAG="$(cat "$STATE_DIR/current" 2>/dev/null || echo "")"
 COMPOSE=(docker compose --profile monitoring)
 
+# 同一時間只允許一個部署（CD 與手動部署同時執行會互相覆蓋，回滾也會錯亂）
+exec 9>"$STATE_DIR/lock"
+if ! flock -n 9; then
+  echo "另一個部署正在進行中（$STATE_DIR/lock），請稍後再試" >&2
+  exit 1
+fi
+
 log() { echo "[$(date '+%F %T')] $*" | tee -a "$STATE_DIR/history.log"; }
 
 # 注意：up 是在 `if up ...` 裡呼叫，bash 在這種情況下會停用 set -e，所以每一步都要明確 return。
