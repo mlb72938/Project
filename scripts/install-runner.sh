@@ -5,7 +5,10 @@
 set -euo pipefail
 
 TOKEN="${1:?請提供 runner registration token}"
-RUNNER_VERSION="2.321.0"
+# 預設安裝最新版：GitHub 會拒絕註冊過舊的 runner（404 "runner version is out of date"）
+RUNNER_VERSION="${RUNNER_VERSION:-$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest \
+  | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')}"
+[ -n "$RUNNER_VERSION" ] || { echo "無法取得 runner 最新版本，請以 RUNNER_VERSION=x.y.z 指定" >&2; exit 1; }
 RUNNER_DIR="${RUNNER_DIR:-$HOME/actions-runner}"
 REPO_URL="$(git config --get remote.origin.url | sed -e 's#git@github.com:#https://github.com/#' -e 's#\.git$##')"
 
@@ -15,7 +18,10 @@ if ! id -nG "$USER" | grep -qw docker; then
 fi
 
 mkdir -p "$RUNNER_DIR" && cd "$RUNNER_DIR"
-if [ ! -f ./config.sh ]; then
+installed="$(./bin/Runner.Listener --version 2>/dev/null || true)"
+if [ "$installed" != "$RUNNER_VERSION" ]; then
+  [ -z "$installed" ] || echo "更新 runner：${installed} → ${RUNNER_VERSION}"
+  rm -rf ./bin ./externals
   curl -fsSL -o runner.tgz \
     "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-x64-${RUNNER_VERSION}.tar.gz"
   tar xzf runner.tgz && rm runner.tgz
