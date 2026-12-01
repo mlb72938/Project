@@ -30,7 +30,7 @@ jobs:
     env:
       DATABASE_URL: postgresql+psycopg://finapp:finapp@localhost:5432/finapp_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.9.5"
@@ -56,7 +56,7 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 20
@@ -67,7 +67,7 @@ jobs:
     name: Infra config (compose / Caddy / Prometheus / Alertmanager / scripts)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Compose files
         run: |
           docker compose config -q
@@ -102,7 +102,7 @@ jobs:
       APP_VERSION: ci
       GIT_SHA: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build & start stack
         run: docker compose --profile monitoring up -d --build --wait --wait-timeout 240
       - name: Smoke test through Caddy (HTTPS)
