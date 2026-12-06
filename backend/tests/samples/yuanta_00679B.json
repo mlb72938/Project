@@ -1,0 +1,32 @@
+{
+ "PCF": {
+  "markcd": "00679B",
+  "trandate": "20261203",
+  "osunit": 5720192000,
+  "nav": 26.0805,
+  "baseunit": 500000
+ },
+ "FundWeights": {
+  "StockWeights": [],
+  "FutureWeights": [],
+  "ETFWeights": [],
+  "BondWeights": [
+   {
+    "code": "912810UK2",
+    "name": "US TREASURY N/B 4.75% 05/15/2055",
+    "ename": "US TREASURY N/B 4.75% 05/15/2055",
+    "weights": 5.71,
+    "FACE_AMT": 286300000.0,
+    "qty": 258350221.29
+   },
+   {
+    "code": "912810UG1",
+    "name": "US TREASURY N/B 4.625% 02/15/2055",
+    "ename": "US TREASURY N/B 4.625% 02/15/2055",
+    "weights": 5.64,
+    "FACE_AMT": 284900000.0,
+    "qty": 255153883.77
+   }
+  ]
+ }
+}

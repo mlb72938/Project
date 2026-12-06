@@ -27,6 +27,10 @@ LATENCY = Histogram(
 IN_PROGRESS = Gauge("finapp_http_requests_in_progress", "處理中的請求數")
 BUILD_INFO = Gauge("finapp_build_info", "版本資訊", ["version", "git_sha"])
 
+# 每 30 分鐘執行的爬蟲工作（適用 CrawlerStale 告警）與收盤後才更新的台股工作
+FREQUENT_JOBS = ("market_overview", "market_news", "industry_news")
+DAILY_JOBS = ("tw_securities", "tw_etf_info", "tw_industry_index", "etf_holdings")
+
 
 def _route_template(app, scope: Scope) -> str:
     """用路由樣板（/api/assets/{symbol}）當標籤，避免每個代號都產生一條時間序列。"""
@@ -68,7 +72,7 @@ class BusinessCollector(Collector):
 
     def collect(self):
         from app.database import SessionLocal
-        from app.models import Alert, CrawlRun, NewsArticle, User
+        from app.models import Alert, CrawlRun, DataQualityIssue, NewsArticle, User
 
         now = datetime.now(UTC)
         age = GaugeMetricFamily(
@@ -81,17 +85,14 @@ class BusinessCollector(Collector):
         news = GaugeMetricFamily("finapp_news_articles_total", "新聞筆數")
         alerts = GaugeMetricFamily("finapp_alerts_firing", "目前觸發中的告警數")
         up = GaugeMetricFamily("finapp_db_up", "資料庫可連線")
+        quality = GaugeMetricFamily(
+            "finapp_data_quality_issues_24h",
+            "近 24 小時爬蟲資料驗證問題數（error 已阻擋寫入）",
+            labels=["dataset", "severity"],
+        )
         try:
             with SessionLocal() as db:
-                for job in ("market_overview", "market_news", "industry_news"):
-                    last = db.scalar(
-                        select(func.max(CrawlRun.finished_at)).where(
-                            CrawlRun.job == job, CrawlRun.status == "success"
-                        )
-                    )
-                    if last is not None:
-                        last = last if last.tzinfo else last.replace(tzinfo=UTC)
-                        age.add_metric([job], (now - last).total_seconds())
+                for job in FREQUENT_JOBS + DAILY_JOBS:
                     n_fail = db.scalar(
                         select(func.count()).where(
                             CrawlRun.job == job,
@@ -100,6 +101,22 @@ class BusinessCollector(Collector):
                         )
                     )
                     failed.add_metric([job], n_fail or 0)
+                    if job not in FREQUENT_JOBS:
+                        continue  # 每日更新的工作不適用「3 小時沒有成功」告警
+                    last = db.scalar(
+                        select(func.max(CrawlRun.finished_at)).where(
+                            CrawlRun.job == job, CrawlRun.status == "success"
+                        )
+                    )
+                    if last is not None:
+                        last = last if last.tzinfo else last.replace(tzinfo=UTC)
+                        age.add_metric([job], (now - last).total_seconds())
+                for dataset, severity, n in db.execute(
+                    select(DataQualityIssue.dataset, DataQualityIssue.severity, func.count())
+                    .where(DataQualityIssue.created_at >= now - timedelta(hours=24))
+                    .group_by(DataQualityIssue.dataset, DataQualityIssue.severity)
+                ).all():
+                    quality.add_metric([dataset, severity], n)
                 users.add_metric([], db.scalar(select(func.count()).select_from(User)) or 0)
                 news.add_metric([], db.scalar(select(func.count()).select_from(NewsArticle)) or 0)
                 alerts.add_metric(
@@ -108,7 +125,7 @@ class BusinessCollector(Collector):
                 up.add_metric([], 1)
         except Exception:  # DB 掛掉時仍要回傳 db_up=0，讓告警觸發
             up.add_metric([], 0)
-        yield from (age, failed, users, news, alerts, up)
+        yield from (age, failed, users, news, alerts, up, quality)
 
 
 _registered = False

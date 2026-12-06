@@ -207,8 +207,9 @@ def is_etf(profile: EtfProfile) -> bool:
     return bool(profile.holdings)
 
 
-def concentration(profile: EtfProfile) -> dict:
-    w = [h["weight"] for h in profile.holdings]
+def concentration(profile) -> dict:
+    """前十大集中度（profile 只需有 holdings 屬性；完整持股時只取前十大）"""
+    w = sorted((h["weight"] for h in profile.holdings), reverse=True)[:10]
     if not w:
         return {"top10_weight": None, "top1_weight": None, "hhi_top10": None}
     return {
@@ -218,8 +219,8 @@ def concentration(profile: EtfProfile) -> dict:
     }
 
 
-def overlap(a: EtfProfile, b: EtfProfile) -> float:
-    """重疊度 = 共同持股權重取小者加總（以前十大持股計）"""
+def overlap(a, b) -> float:
+    """重疊度 = 共同持股權重取小者加總（台股 ETF 有持股張數時以完整持股計，否則以前十大計）"""
     wa = {h["symbol"]: h["weight"] for h in a.holdings}
     wb = {h["symbol"]: h["weight"] for h in b.holdings}
     return round(sum(min(wa[s], wb[s]) for s in wa.keys() & wb.keys()), 4)

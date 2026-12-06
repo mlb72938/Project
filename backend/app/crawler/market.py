@@ -85,6 +85,8 @@ def refresh_overview(db: Session) -> int:
 
 # ---------------------------------------------------------------- 分析師預期
 EXPECTATION_KEYS = {
+    "sector": "產業",
+    "industry": "細產業",
     "targetMeanPrice": "目標價（平均）",
     "targetMedianPrice": "目標價（中位數）",
     "targetHighPrice": "目標價（最高）",
@@ -134,6 +136,7 @@ def _demo_expectations(symbol: str) -> dict:
         "currentRatio": round(float(rng.uniform(0.6, 3)), 2),
         "revenueGrowth": round(float(rng.uniform(-0.1, 0.4)), 3),
         "freeCashflow": float(rng.uniform(-1e9, 5e10)),
+        "sector": str(rng.choice(["Technology", "Financial Services", "Healthcare", "Utilities"])),
     }
 
 

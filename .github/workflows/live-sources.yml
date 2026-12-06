@@ -1,0 +1,36 @@
+name: Live data sources
+
+# 每個交易日晚上確認 TWSE / TPEx / 各投信的資料格式沒有改變、抓到的資料能通過驗證。
+# 不放在一般 CI：會連線到外部網站，而且結果取決於當天資料。
+# 部分投信網站可能限制海外 IP；若 GitHub 代管的 runner 被擋，可設定變數 LIVE_TESTS_RUNNER
+# 改用自架 runner（例如 finanalyzer）。
+on:
+  schedule:
+    - cron: "45 12 * * 1-5" # 台北時間 20:45（投信多已公布當日持股）
+  workflow_dispatch:
+
+concurrency:
+  group: live-sources
+  cancel-in-progress: true
+
+jobs:
+  live:
+    name: Live source contract tests
+    runs-on: ${{ vars.LIVE_TESTS_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      RUN_LIVE: "1"
+      DATABASE_URL: sqlite:///./live-test.db
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.9.5"
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync
+      - name: Contract tests against TWSE / TPEx / issuers
+        run: uv run pytest -m live -v

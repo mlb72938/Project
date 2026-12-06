@@ -1,0 +1,82 @@
+{
+ "PCF": {
+  "fundid": "1066",
+  "fundname": "元大台灣卓越50基金",
+  "markcd": "0050",
+  "trandate": "20261204",
+  "totalav": 2563060878317,
+  "osunit": 26576500000,
+  "nav": 96.44,
+  "baseunit": 500000,
+  "issuesdiff": 0,
+  "anndate": "20261207"
+ },
+ "InKind": {
+  "FundComposition": [
+   {
+    "stkcd": "1216",
+    "name": "統一",
+    "ename": "UNI-PRESIDENT ENTERPRISES CORP.",
+    "qty": 2579,
+    "cashinlieu": "N",
+    "minimum": "Y"
+   },
+   {
+    "stkcd": "2330",
+    "name": "台積電",
+    "ename": "Taiwan Semiconductor Manufacturing Co. Ltd.",
+    "qty": 12719,
+    "cashinlieu": "N",
+    "minimum": "N"
+   },
+   {
+    "stkcd": "2454",
+    "name": "聯發科",
+    "ename": "MediaTek Inc.",
+    "qty": 768,
+    "cashinlieu": "N",
+    "minimum": "Y"
+   }
+  ]
+ },
+ "FundWeights": {
+  "StockWeights": [
+   {
+    "code": "2330",
+    "ym": null,
+    "name": "台積電",
+    "ename": "Taiwan Semiconductor Manufacturing Co. Ltd.",
+    "weights": 59.57,
+    "qty": 675555551.0
+   },
+   {
+    "code": "2454",
+    "ym": null,
+    "name": "聯發科",
+    "ename": "MediaTek Inc.",
+    "weights": 6.12,
+    "qty": 40763324.0
+   },
+   {
+    "code": "2317",
+    "ym": null,
+    "name": "鴻海",
+    "ename": "HON HAI PRECISION IND. CO. LTD.",
+    "weights": 2.94,
+    "qty": 337647936.0
+   }
+  ],
+  "FutureWeights": [
+   {
+    "code": "TX",
+    "ym": "202612",
+    "name": "臺股期貨",
+    "ename": "TAIEX FUTURE",
+    "weights": 0.14,
+    "qty": 448.0
+   }
+  ],
+  "ETFWeights": [],
+  "BondWeights": []
+ }
+}

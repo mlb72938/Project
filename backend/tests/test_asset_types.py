@@ -207,3 +207,23 @@ def test_md_search_is_optional(monkeypatch):
     monkeypatch.setattr(get_settings(), "market_data_provider", "yfinance")
     monkeypatch.setattr(yf, "Search", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
     assert md.search_symbols("APPL") == []
+
+
+def test_concurrent_add_of_same_symbol_reuses_existing(client, monkeypatch):
+    """兩個請求同時新增同一檔商品：後寫入的那個改用已建立的資料，而不是回 500（高壓測試發現）"""
+    from app.services import prices
+
+    assert client.post("/api/assets", json={"symbol": "MSFT"}).status_code == 201
+    original = prices.find_asset
+    calls = {"n": 0}
+
+    def stale_find(db, symbol):  # 模擬「查詢時還不存在，寫入時已被另一個請求建立」
+        calls["n"] += 1
+        return None if calls["n"] == 1 else original(db, symbol)
+
+    monkeypatch.setattr(prices, "find_asset", stale_find)
+    r = client.post(
+        "/api/portfolio/holdings", json={"symbol": "MSFT", "quantity": 1, "avg_cost": 1}
+    )
+    assert r.status_code == 201, r.text
+    assert len(client.get("/api/assets").json()) == 1

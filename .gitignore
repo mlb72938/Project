@@ -24,3 +24,6 @@ Thumbs.db
 *.db
 .deploy/
 caddy-root.crt
+
+# 高壓測試報告
+loadtest/reports/

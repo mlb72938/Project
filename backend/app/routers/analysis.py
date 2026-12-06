@@ -12,7 +12,7 @@ from app.models import NewsArticle, User
 from app.routers.assets import get_asset_or_404
 from app.schemas import AnalysisOut, CompareIn, CompareOut, Period, RatingOut, RiskOut
 from app.security import get_current_user
-from app.services import analytics, prices, rating, risk
+from app.services import analytics, prices, rating, risk, sector
 from app.services.market_data import PERIOD_DAYS, MarketDataError
 
 logger = logging.getLogger(__name__)
@@ -135,6 +135,14 @@ def overall_rating(
         )
     )
     bench_sym, bench = _benchmark_close(db, asset.symbol, None)
+    # 產業：個股依產業調整基本面與估值門檻；ETF 依持股產業曝險計算產業趨勢
+    info = sector.SectorInfo("", "", "none")
+    if asset.asset_type in ("stock", "other"):
+        info = sector.classify(db, asset, exp)
+        db.commit()
+    trends = sector.trends_for(db, asset, info)
+    if asset.asset_type in ("etf", "fund") and trends:
+        info = sector.SectorInfo("", "依持股產業曝險加權", "holdings")
     result = rating.build_rating(
         ind,
         get_settings().risk_free_rate,
@@ -143,5 +151,14 @@ def overall_rating(
         bench=bench,
         bench_name=bench_sym,
         risk_profile=user.risk_profile,
+        sector=info,
+        trends=trends,
+        history_key=(
+            asset.symbol,
+            str(ind.index[-1]),
+            len(ind),
+            bench_sym,
+            str(bench.index[-1]) if bench is not None and len(bench) else None,
+        ),
     )
     return RatingOut(symbol=asset.symbol, benchmark=bench_sym, **result)

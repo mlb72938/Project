@@ -39,6 +39,9 @@
 - **查無代號直接拒絕**，並附上建議代號（例如 `APPL` → `AAPL`），不會再用模擬資料建立假商品。
 - **類型會自動修正**：每次更新行情都會依資料來源重新判斷；爬蟲每輪也會處理類型尚未確認的商品。
 - **資料來源暫時無法連線時沿用快取**：已快取的行情與 ETF 成分股不會被模擬資料覆蓋。
+- **台股 ETF 名稱以交易所的交易簡稱為準**（例如 `0050` 顯示「元大台灣50」，而不是 Yahoo 的 `YUANTA SECURITIES INV TRUST CO`）。
+  - 名稱來源優先順序：TWSE／TPEx 每日行情的交易簡稱 → TWSE `t187ap47_L` 簡稱 → MIS 名稱。
+  - 會還原 HTML 跳脫字元（`S&amp;P` → `S&P`），並去掉「(原名：…)」與配息警語。法定全名另存一欄。
 
 ### 市場概況與爬蟲
 由獨立的 `crawler` 容器定時執行，預設每 30 分鐘一次，也可以在頁面上手動觸發。
@@ -72,14 +75,25 @@
 - 系統會自動產生文字訊號，例如均線、MACD、KD 的黃金或死亡交叉，ADX 判斷的趨勢強弱，以及 RSI、威廉、CCI、MFI 的超買超賣。
 
 ### 綜合評價（個股頁「綜合評價」分頁）
-- **七個面向**：趨勢、動能、相對強弱（對台股加權或 S&P 500 的超額報酬）、風險、估值（分析師目標價與評等）、基本面品質（ROE、淨利率、成長率、負債、自由現金流）、新聞情緒。
+- **八個面向**：趨勢、動能、相對強弱（對台股加權或 S&P 500 的超額報酬）、風險、估值（分析師目標價與評等）、基本面品質（ROE、淨利率、成長率、負債、自由現金流）、新聞情緒、產業趨勢。
   - 每個面向換算成 0–100 分後加權。缺資料的面向自動排除並重新分配權重，不會用模擬資料填補。
+- **依產業調整**（[app/services/sector.py](backend/app/services/sector.py)）：
+  - **產業判斷**：台股用 TWSE／TPEx 官方產業別，美股用 yfinance 的 sector／industry。
+  - **基本面與估值門檻依產業不同**。例如：
+    - 金融業不採用負債權益比與流動比率，ROE 以 15% 為滿分。
+    - 公用事業與不動產的負債門檻較寬。
+    - 科技業的淨利率、ROE、本益比門檻較高。
+    - 零售業的淨利率門檻較低。
+  - **產業趨勢**：比較產業近 1 個月與 3 個月相對大盤的強弱，分數會隨產業輪動變化。
+    - 台股用 TWSE 產業類股指數，美股用 SPDR 類股 ETF。
+    - ETF 依持股的產業曝險加權。
+
 - **評價信心**：依資料完整度與各面向的一致程度，分為高、中、低。
 - **依投資期間的建議**：短線、中期、長期各自使用不同權重。
 - **投資屬性適合度**：依使用者設定的保守、穩健、積極型，比對商品的 RR 等級，並給出建議部位上限。
 - **情境分析**：1 月、3 月、1 年的 ±1σ 價格區間，以及全部歷史中同長度期間的上漲機率與報酬中位數。
 - **進出場檢查清單**：6 項進場條件、4 項出場或減碼警訊。
-- **評分走勢**：近一年每週重算的技術面分數，搭配股價走勢。
+- **評分走勢**：近一年每週重算的技術面分數，搭配股價走勢。結果依最後一根 K 棒快取，同一天不重算。
 - **交易計畫參考**：ATR 停損價、1% 風險法則下的部位上限、支撐與壓力、分析師目標價。
 
 ### 依時間長短區分的風險係數（個股頁「風險分析」分頁）
@@ -107,8 +121,30 @@
 
 ### ETF 成分股與比較（「ETF 比較」頁）
 - **自動抓取**：前十大持股、產業配置、資產類別、內扣費用、規模、周轉率（yfinance）。觀察清單中的 ETF 每天由爬蟲更新。
+- **台股 ETF 持股張數**：向投信抓取全基金持股的股數，不抓比例。觀察清單與投資組合中的台股 ETF 在每個交易日收盤後更新。
+
+  | 投信 | 來源 |
+  |---|---|
+  | 元大 | 官方 PCF API（全基金股數；沒有時由申購基數推算） |
+  | 統一 | 基金頁內嵌的持股資料 |
+  | 群益 | 官方 ETF API |
+  | 富邦 | 持股明細頁 |
+  | 凱基 | 基金頁持股表 |
+
+  - **張數變化拆成兩部分**：
+    - 被動：申購買回造成的增減，等於前期張數 × 單位數變化率。
+    - 主動：總增減扣掉被動部分，代表經理人實際的買賣。
+    - 可與前 1、5、20 期比較。
+  - **權重**：以「張數 × 收盤價 ÷ 基金規模」換算，所以槓桿 ETF 的現金與期貨部位不會被算成股票。
+  - **完整持股的用途**：重疊度、穿透分析、持股查詢都改用完整持股，不再只看前十大。
+  - **產業配置變化**：兩期都用同一個最新收盤價計算，排除股價漲跌的影響。
+  - **尚未支援**：國泰投信的網站拒絕自動化存取（HTTP 403），我們不偽裝成瀏覽器去規避；中信、永豐尚未支援。這些 ETF 仍使用 Yahoo 前十大比例。
+- **ETF 申贖張數**：每日已發行單位數的增減（MIS `all_etf.txt` 的 `d` 欄位），1 張 = 1,000 單位。
+  - 每檔 ETF 有每日申贖圖與近 5、20 日合計。
+  - 市場概況頁有全市場淨申購、淨買回排行。
+  - 證交所只提供當天的增減，歷史從開始抓取那天起逐日累積。
 - **比較 2–5 檔 ETF**：持股重疊度矩陣、成分股對照表、產業配置圖、累積績效與風險報酬，並自動給出結論（重疊過高、費用差異、集中度）。
-- **持股查詢**：查一檔股票被哪些 ETF 持有，以及權重。
+- **持股查詢**：查一檔股票被哪些 ETF 持有。台股 ETF 顯示持有張數、最近一期的主動增減，以及所有 ETF 合計持有張數。
 - **穿透分析**（投資組合頁）：把 ETF 拆成成分股，與直接持股合併，算出實際曝險與重複持有。
 - **台股 ETF 官方資料**（臺灣證券交易所，上市與上櫃皆有，爬蟲每 6 小時更新）：
 
@@ -116,13 +152,27 @@
   |---|---|
   | TWSE OpenAPI `t187ap47_L` | 基金類型、追蹤指數、成立與上市日、經理人、是否含國外成分 |
   | ETF e添富 | 發行投信、受益人數 |
-  | MIS `all_etf.txt` | 已發行單位數、淨值、預估淨值、折溢價（規模 = 單位數 × 淨值） |
+  | MIS `all_etf.txt` | 已發行單位數與當日增減（申贖）、淨值、預估淨值、折溢價（規模 = 單位數 × 淨值） |
+  | TWSE `STOCK_DAY_ALL`、TPEx 每日收盤行情 | 交易簡稱（名稱優先來源）、收盤價（持股市值） |
+  | TWSE `t187ap03_L`、TPEx `mopsfin_t187ap03_O` | 上市櫃公司產業別 |
+  | TWSE `MI_INDEX` | 產業類股指數（產業趨勢評分；首次會逐步回補約 3 個月） |
   | ETF 分配收益 | 近 12 次配息的除息日、發放日、金額；計算近 12 個月殖利率 |
 
   - 台股 ETF 的名稱、發行投信、規模以官方資料為準；觀察清單的子類型也會以官方「基金類型」補上。
   - 債券 ETF 等 Yahoo 沒有成分股的台股 ETF，仍可查詢與比較（重疊度以 0 計並提示）。
   - 只輸入代號（例如 `00679B`）即可，會自動對應到上市 `.TW` 或上櫃 `.TWO`。
-- **資料限制**：Yahoo 只提供前十大持股，重疊度與穿透分析都以此為準，畫面上有標示；TWSE / TPEx 不公布 ETF 成分股。
+- **資料限制**：TWSE／TPEx 不公布 ETF 成分股。沒有投信持股張數的 ETF（美股 ETF、尚未支援的投信）只有 Yahoo 前十大持股，畫面上有標示。
+- **資料驗證**（[app/crawler/validate.py](backend/app/crawler/validate.py)）：每次抓到資料都會先檢查。
+  - **錯誤**：不寫入，保留舊資料。例如：
+    - 持股數為負
+    - 持股家數單日驟減一半以上，通常是網站改版造成解析錯誤
+    - 持股市值與基金規模差太多，通常是股數單位錯誤
+  - **警告**：照常寫入，但會記錄。例如：
+    - 折溢價超過 5%
+    - 官方的申贖增減與單位數差額不符
+    - 名稱沒有清乾淨
+    - 資料超過 7 天沒更新
+  - 結果顯示在「系統狀態」頁。近 24 小時出現錯誤時會觸發 `DataQualityErrors` 告警。
 
 ### 外觀
 - **主題**：跟隨系統、淺色、深色三種模式，可選 5 種強調色。切換時顏色平滑過渡，載入前就套用，不會閃白。
@@ -149,7 +199,7 @@ flowchart LR
   B -->|行情 / 分析師預期| Y
 ```
 
-主要資料表：`users`、`watchlist_items`、`assets`、`price_bars`、`holdings`、`audit_logs`、`news_articles`、`market_indicators`、`analyst_snapshots`、`etf_profiles`、`tw_etf_info`、`crawl_runs`。
+主要資料表：`users`、`watchlist_items`、`assets`、`price_bars`、`holdings`、`audit_logs`、`news_articles`、`market_indicators`、`analyst_snapshots`、`etf_profiles`、`tw_etf_info`、`tw_etf_flows`（每日申贖）、`tw_securities`（台股簡稱、收盤價、產業別）、`tw_industry_index`、`etf_holding_snapshots`／`etf_holding_lines`（ETF 持股張數）、`data_quality_issues`、`crawl_runs`。
 
 ```mermaid
 flowchart LR
@@ -168,16 +218,22 @@ backend/
     audit.py         記錄所有 API 輸入的 ASGI 中介層
     models.py        SQLAlchemy 模型
     routers/         auth / assets / analysis / portfolio / market / audit
-    services/        market_data（行情來源）、prices（DB 快取）、analytics（指標計算）
-    crawler/         feeds（RSS）、sentiment（情緒分數）、market（市場概況、分析師預期）、jobs（爬蟲工作）
+    services/        market_data（行情來源）、prices（DB 快取）、analytics（指標計算）、rating（綜合評價）、
+                     sector（產業門檻與產業趨勢）、holdings（ETF 持股張數分析）
+    crawler/         feeds（RSS）、sentiment（情緒分數）、market（市場概況、分析師預期）、jobs（爬蟲工作）、
+                     twse（台股 ETF 官方資料與申贖）、tw_market（台股簡稱、收盤價、產業別、類股指數）、
+                     holdings/（各投信持股張數）、validate（資料驗證）、http（請求間隔與 User-Agent）
+    tools/           rating_backtest（評分回測）
     worker.py        爬蟲排程主程式
   migrations/        Alembic 遷移
-  tests/             pytest（認證、資料隔離、輸入紀錄、爬蟲、指標、API）
+  tests/             pytest（認證、資料隔離、輸入紀錄、爬蟲、指標、API、持股張數、產業評分、資料驗證）；
+                     samples/ 為投信回應樣本；test_live_sources.py 連線到真實資料來源（需 RUN_LIVE=1）
 frontend/
   src/auth.tsx       登入狀態（AuthContext）
   src/pages/         Login / Market / Watchlist / AssetDetail / Compare / Portfolio / Activity
 docker-compose.yml   db / backend / crawler / frontend
-.github/workflows/   ci.yml、cd.yml
+.github/workflows/   ci.yml、cd.yml、live-sources.yml
+loadtest/            Locust 高壓測試
 ```
 
 ## 部署與維運（Ubuntu VM）
@@ -234,10 +290,11 @@ cd /opt/finanalyzer && make up
   - 後端 `/metrics`：每條路由的請求數、延遲分布、5xx，以及爬蟲距上次成功的時間、失敗次數、使用者數、DB 狀態。
   - Caddy、主機（CPU、記憶體、磁碟）、PostgreSQL。
 - **Grafana**：自動載入「FinAnalyzer 服務監控」儀表板，共 23 個面板。
-- **10 條告警規則**（[deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml)）：
+- **11 條告警規則**（[deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml)）：
   - 可用性：後端停止、其他監控目標斷線、資料庫斷線
   - API：5xx 比例 > 5%、p95 延遲 > 2 秒
-  - 爬蟲：超過 3 小時沒有成功、24 小時內失敗 ≥ 6 次
+  - 爬蟲：超過 3 小時沒有成功、24 小時內失敗 ≥ 6 次、資料驗證失敗（`finapp_data_quality_issues_24h`）
+  - 台股的每日工作（證券、ETF 官方資料、類股指數、持股張數）在收盤後 17:30 與 20:30 各更新一次，不適用「3 小時沒有成功」告警。
   - 主機：CPU > 90%、記憶體 < 10%、磁碟 < 10%
 - **告警規則測試**：規則附有 promtool 單元測試（[alerts.test.yml](deploy/prometheus/alerts.test.yml)），CI 每次都會跑。
 - **告警流向**：Alertmanager → 後端 `/api/ops/alerts`（Bearer token 驗證）→ 存入資料庫，顯示在「系統狀態」頁。
@@ -265,7 +322,34 @@ make rollback
 make smoke         # 經 HTTPS 冒煙測試
 make check-infra   # 用官方映像驗證 compose、Caddy、Prometheus、Alertmanager 設定
 make test / make lint
+make test-live     # 連線到 TWSE、TPEx、各投信的契約測試（也會在每個交易日晚上由 live-sources.yml 執行）
+make loadtest HOST=http://127.0.0.1:8765 USERS=100 SPAWN=10 DURATION=10m   # 高壓測試，見下方
 ```
+
+### 高壓測試
+
+[loadtest/locustfile.py](loadtest/locustfile.py) 模擬一般使用者。情境比重：瀏覽 40%、分析 30%、ETF 20%、投資組合 10%。通過標準與告警一致：p95 < 2 秒、失敗率 < 1%，未通過時結束碼為 1。
+
+- **在獨立環境執行**：後端設 `MARKET_DATA_PROVIDER=demo`，避免對 Yahoo、TWSE、投信網站送出流量；不要對正式環境施壓。
+  - 正式環境與開發共用同一台 2 核 VM 時，完整的加壓測試請改在另一台機器上執行。
+- **2026-12 在 1 個 CPU 核心、單一 uvicorn worker 上量到的結果**：
+  - 單一請求的服務時間：綜合評價約 75 ms（加快取前約 200 ms）、ETF 比較約 120 ms、資產配置約 120 ms、持股張數與申贖約 20 ms。
+  - 10 人同時使用：p95 280 ms，沒有失敗。
+  - 25 人同時使用：約 15 req/s 時 CPU 滿載，p95 約 1 秒；註冊（bcrypt）集中發生時延遲最高。
+- **測試找到並已修正**：
+  - 兩個請求同時新增同一檔商品時，第二個會回 500；現在改用已建立的那一筆。
+  - 評分走勢每次都重算，占綜合評價約 90% 的時間；現在依最後一根 K 棒快取。
+
+### 評分回測
+
+```bash
+cd backend && uv run python -m app.tools.rating_backtest --weeks 104
+```
+
+讀取資料庫已快取的真實行情（排除模擬資料），計算每週技術面分數與產業趨勢分數對未來 21 日、63 日報酬的排序相關（IC），並分成高、中、低分三組比較。
+
+- **限制**：基本面與估值沒有歷史快照，產業門檻本身無法回測。
+- **調整前請先累積樣本**：樣本少時結果只供參考，調整權重或門檻前應累積更多商品與期間。
 
 > **從舊版本升級**：如果 VM 上已有舊版資料庫，新版容器啟動時會自動執行遷移 0002，新增資料表和欄位，資料保留。
 
@@ -301,10 +385,13 @@ make test / make lint
 | PATCH | `/api/auth/me` | 更新 Email、投資屬性（`risk_profile`） |
 | GET | `/api/etf/{symbol}` | ETF 成分股、產業、費用率 |
 | POST | `/api/etf/compare` | 比較 2–5 檔 ETF（重疊度、成分股、產業、績效） |
-| GET | `/api/etf/holders/{stock}` | 哪些 ETF 持有某檔股票 |
+| GET | `/api/etf/holders/{stock}` | 哪些 ETF 持有某檔股票（台股 ETF 含持有張數與主動增減） |
+| GET | `/api/etf/{symbol}/holdings?compare=1` | 台股 ETF 完整持股張數、與前 N 期比較（主動／被動）、產業配置變化 |
+| GET | `/api/etf/{symbol}/flows?days=60` | 台股 ETF 每日申贖張數 |
+| GET | `/api/etf/flows/top?side=create&by=lots` | 最新一個交易日的申購（create）或買回（redeem）排行 |
 | GET | `/api/portfolio/lookthrough` | 持倉穿透分析 |
 | GET | `/api/version` | 版本（公開） |
-| GET | `/api/ops/status` | 系統狀態、爬蟲、觸發中告警 |
+| GET | `/api/ops/status` | 系統狀態、爬蟲、觸發中告警、近 24 小時資料驗證問題 |
 | GET / POST | `/api/ops/alerts` | 告警紀錄 / Alertmanager webhook |
 
 ## DevOps 流程
@@ -313,6 +400,7 @@ make test / make lint
 |---|---|---|
 | [ci.yml](.github/workflows/ci.yml) | push、PR | 後端 ruff、Alembic 檢查、pytest on PostgreSQL；前端 tsc 與 build；**infra**：compose、promtool（設定與告警規則測試）、amtool、caddy validate、Grafana JSON、shellcheck；**整套系統冒煙測試**：經 HTTPS 註冊與分析、Prometheus 有抓到後端、送出測試告警並確認後端有收到、Grafana 可用 |
 | [cd.yml](.github/workflows/cd.yml) | CI 成功、正式版發佈、手動 | 建置並推送映像到 GHCR（`sha-*`、`main`、`X.Y.Z`、`latest`），再由 self-hosted runner 部署到 VM（含冒煙測試與自動回滾） |
+| [live-sources.yml](.github/workflows/live-sources.yml) | 每個交易日 20:45（台北）、手動 | 連線到 TWSE、TPEx、各投信的契約測試；來源改版時提早發現 |
 | [release.yml](.github/workflows/release.yml) | push main | release-please 自動維護版本號、CHANGELOG、Release PR；發佈時呼叫 CD |
 | Dependabot | 每週 | Python、npm、Docker、Actions 相依套件更新 |
 

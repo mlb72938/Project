@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from app import alerts as alert_svc
 from app.config import get_settings
 from app.database import get_db
-from app.models import Alert, CrawlRun, User
+from app.metrics import DAILY_JOBS, FREQUENT_JOBS
+from app.models import Alert, CrawlRun, DataQualityIssue, User
 from app.schemas import AlertOut, SystemStatus, VersionOut
 from app.security import get_current_user
 
@@ -34,7 +35,7 @@ def system_status(_: User = Depends(get_current_user), db: Session = Depends(get
     db_ms = (time.perf_counter() - t0) * 1000
 
     jobs = []
-    for job in ("market_overview", "market_news", "industry_news"):
+    for job in FREQUENT_JOBS + DAILY_JOBS:
         last = db.scalar(
             select(CrawlRun).where(CrawlRun.job == job).order_by(CrawlRun.id.desc()).limit(1)
         )
@@ -65,7 +66,14 @@ def system_status(_: User = Depends(get_current_user), db: Session = Depends(get
         )
         if resolved is None and all(x.fingerprint != a.fingerprint for x in active):
             active.append(a)
+    quality = db.scalars(
+        select(DataQualityIssue)
+        .where(DataQualityIssue.created_at >= datetime.now(UTC) - timedelta(hours=24))
+        .order_by(DataQualityIssue.id.desc())
+        .limit(30)
+    ).all()
     return SystemStatus(
+        data_quality=quality,
         version=s.app_version,
         git_sha=s.git_sha,
         uptime_seconds=round(time.time() - STARTED),

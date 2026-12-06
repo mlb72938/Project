@@ -289,3 +289,12 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); 
 .check.na { color: var(--muted); }
 .panel.suit.warn { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); background: color-mix(in srgb, var(--red) 5%, var(--panel)); }
 .panel p { margin: .4rem 0 0; line-height: 1.6; }
+
+/* 台股 ETF：申贖與持股張數 */
+.metric-row { display: flex; flex-wrap: wrap; gap: 1.25rem; margin: .25rem 0 .5rem; color: var(--muted); }
+.metric-row b { color: var(--text); font-size: 1.05rem; margin: 0 .15rem; }
+.metric-row b.up { color: var(--up); }
+.metric-row b.down { color: var(--down); }
+.badge.up { background: color-mix(in srgb, var(--up) 18%, transparent); color: var(--up); }
+.badge.down { background: color-mix(in srgb, var(--down) 18%, transparent); color: var(--down); }
+.flow-rank td.r { white-space: nowrap; }

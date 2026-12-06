@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, type CrawlRun, type MarketIndicator, type MarketOverview, type News, num, pct, tone } from "../api";
+import { api, type CrawlRun, type EtfFlowRank, type MarketIndicator, type MarketOverview, type News, money, num, pct, signed, tone } from "../api";
 import NewsList from "../components/NewsList";
 import { SkeletonBlock } from "../components/motion";
 import Sparkline from "../components/Sparkline";
@@ -65,6 +65,8 @@ export default function Market() {
   const [news, setNews] = useState<News[]>([]);
   const [horizon, setHorizon] = useState<Horizon>("change_1m");
   const [runs, setRuns] = useState<CrawlRun[]>([]);
+  const [creates, setCreates] = useState<EtfFlowRank[]>([]);
+  const [redeems, setRedeems] = useState<EtfFlowRank[]>([]);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
 
@@ -72,6 +74,8 @@ export default function Market() {
     api.overview().then(setOv).catch((e) => setError(e.message));
     api.newsTags().then(setTags).catch(() => {});
     api.crawlRuns().then(setRuns).catch(() => {});
+    api.etfFlowsTop("create").then(setCreates).catch(() => {});
+    api.etfFlowsTop("redeem").then(setRedeems).catch(() => {});
   };
   useEffect(loadOverview, []);
 
@@ -154,6 +158,17 @@ export default function Market() {
         </>
       )}
 
+      {(creates.length > 0 || redeems.length > 0) && (
+        <>
+          <h2>台股 ETF 申贖排行（{(creates[0] ?? redeems[0]).date}）</h2>
+          <div className="grid2">
+            <FlowTable title="淨申購" rows={creates} />
+            <FlowTable title="淨買回" rows={redeems} />
+          </div>
+          <p className="muted small-text">依已發行單位數的當日增減換算（1 張 = 1,000 單位），金額 ≈ 張數 × 淨值。資料來源：證交所 MIS。</p>
+        </>
+      )}
+
       <h2>新聞與公開資訊</h2>
       <div className="title-row">
         <div className="segmented">
@@ -180,5 +195,27 @@ export default function Market() {
         </p>
       )}
     </section>
+  );
+}
+
+function FlowTable({ title, rows }: { title: string; rows: EtfFlowRank[] }) {
+  return (
+    <div className="table-wrap">
+      <table className="flow-rank">
+        <thead><tr><th>{title}</th><th>名稱</th><th className="r">張數</th><th className="r">金額</th><th className="r">占已發行</th></tr></thead>
+        <tbody className="stagger-rows">
+          {rows.length === 0 && <tr><td colSpan={5} className="muted">無</td></tr>}
+          {rows.map((r) => (
+            <tr key={r.code}>
+              <td className="mono">{r.code}</td>
+              <td className="ellipsis">{r.name}</td>
+              <td className={`r ${tone(r.lots_change)}`}>{signed(r.lots_change)}</td>
+              <td className="r">{money(r.amount)}</td>
+              <td className="r muted">{pct(r.change_pct, 2)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

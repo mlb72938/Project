@@ -8,6 +8,15 @@ const JOB_LABEL: Record<string, string> = {
   market_overview: "市場概況",
   market_news: "市場新聞",
   industry_news: "產業新聞",
+  tw_securities: "台股證券名稱與收盤價",
+  tw_etf_info: "台股 ETF 官方資料與申贖",
+  tw_industry_index: "產業類股指數",
+  etf_holdings: "ETF 持股張數",
+};
+const DATASET_LABEL: Record<string, string> = {
+  tw_etf_info: "ETF 官方資料",
+  etf_holdings: "ETF 持股張數",
+  rating: "綜合評價",
 };
 
 function ago(iso: string | null) {
@@ -109,6 +118,29 @@ export default function System() {
               </tbody>
             </table>
           </div>
+
+          <h2>資料驗證（近 24 小時）</h2>
+          {st.data_quality.length === 0 ? (
+            <p className="muted">近 24 小時爬到的資料都通過驗證。</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>時間</th><th>資料</th><th>對象</th><th>規則</th><th>嚴重度</th><th>說明</th></tr></thead>
+                <tbody>
+                  {st.data_quality.map((q, i) => (
+                    <tr key={i}>
+                      <td>{new Date(q.created_at).toLocaleString()}</td>
+                      <td>{DATASET_LABEL[q.dataset] ?? q.dataset}</td>
+                      <td className="mono">{q.subject}</td>
+                      <td className="mono">{q.rule}</td>
+                      <td><span className={`sev ${q.severity === "error" ? "critical" : "warning"}`}>{q.severity === "error" ? "錯誤（未寫入）" : "警告"}</span></td>
+                      <td className="muted small-text">{q.message}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           <h2>近 7 天告警紀錄</h2>
           <div className="table-wrap">
