@@ -90,6 +90,9 @@ jobs:
         run: for f in deploy/grafana/dashboards/*.json; do jq empty "$f"; done
       - name: Shell scripts
         run: shellcheck scripts/*.sh
+      - name: Workflow files (actionlint + shellcheck)
+        # workflow 檔有錯時 GitHub 不會執行任何 job（曾讓 CD 停擺 12 天而沒被發現），在 PR 就擋下來
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
 
   compose-smoke:
     name: Full stack smoke test (HTTPS + monitoring + alert pipeline)
@@ -124,7 +127,7 @@ jobs:
           docker compose ps crawler --format '{{.State}}' | grep -q running
       - name: Prometheus scrapes backend
         run: |
-          for i in $(seq 1 20); do
+          for _ in $(seq 1 20); do
             # 用 -G --data-urlencode：curl 會把網址裡的 {} 當成 glob 展開，PromQL 變成 upjob="backend" → 400
             if curl -fsS -G http://localhost:9090/api/v1/query --data-urlencode 'query=up{job="backend"}' \
                | jq -e '.data.result[0].value[1] == "1"' >/dev/null; then echo ok; exit 0; fi
@@ -135,7 +138,7 @@ jobs:
         run: |
           curl -fsS -X POST http://localhost:9093/api/v2/alerts -H 'Content-Type: application/json' -d \
             '[{"labels":{"alertname":"CISmokeTest","severity":"warning"},"annotations":{"summary":"CI 測試告警"}}]'
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fsSk https://localhost/api/ops/alerts -H "$AUTH" \
                | jq -e 'map(.name) | index("CISmokeTest")' >/dev/null; then echo received; exit 0; fi
             sleep 3

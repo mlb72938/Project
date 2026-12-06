@@ -133,11 +133,12 @@ jobs:
     concurrency:
       group: deploy-production
       cancel-in-progress: false
-    env:
-      # runner 與部署者是同一個使用者：用獨立的 Docker 設定，login-action 結束時的 logout
-      # 才不會清掉 ~/.docker/config.json 中手動登入的 GHCR 憑證（否則同時手動部署會拉不到映像）
-      DOCKER_CONFIG: ${{ runner.temp }}/docker-config
     steps:
+      # runner 與部署者是同一個使用者：用獨立的 Docker 設定，login-action 結束時的 logout
+      # 才不會清掉 ~/.docker/config.json 中手動登入的 GHCR 憑證（否則同時手動部署會拉不到映像）。
+      # 不能寫在 job 層級的 env：那裡不能用 runner context，整個 workflow 會被判定無效。
+      - name: Isolate Docker config
+        run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
