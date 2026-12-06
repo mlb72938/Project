@@ -12,6 +12,10 @@ const STATUS: Record<string, [string, string]> = {
   decreased: ["減碼", "down"],
   unchanged: ["", ""],
 };
+const INCLUDE_ZERO: [(min: number) => number, (max: number) => number] = [
+  (min) => Math.min(0, min),
+  (max) => Math.max(0, max),
+];
 const COMPARE: Array<[number, string]> = [[1, "前 1 期"], [5, "前 5 期"], [20, "前 20 期"]];
 
 /** 台股 ETF：每日申贖張數、完整持股張數與變化、產業配置變化 */
@@ -63,8 +67,9 @@ export default function TwEtfDetail({ symbol }: { symbol: string }) {
               <ComposedChart data={flowData}>
                 <CartesianGrid stroke="var(--grid)" />
                 <XAxis dataKey="date" minTickGap={30} tick={{ fontSize: 12 }} />
-                <YAxis yAxisId="l" width={60} tick={{ fontSize: 12 }} />
-                <YAxis yAxisId="r" orientation="right" width={60} tick={{ fontSize: 12 }} />
+                {/* 只有一兩天資料時，座標軸仍從 0 起算，長條高度才看得出大小 */}
+                <YAxis yAxisId="l" width={60} tick={{ fontSize: 12 }} domain={INCLUDE_ZERO} />
+                <YAxis yAxisId="r" orientation="right" width={60} tick={{ fontSize: 12 }} domain={INCLUDE_ZERO} />
                 <Tooltip
                   contentStyle={TOOLTIP_STYLE}
                   formatter={(v, name) => [`${signed(Number(v))} 張`, name === "lots" ? "當日申贖" : "累計"]}

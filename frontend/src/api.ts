@@ -564,7 +564,10 @@ export interface EtfCompare {
   period: Period;
   profiles: EtfProfile[];
   overlap: Record<string, Record<string, number>>;
-  holdings: Array<{ symbol: string; name: string; weights: Record<string, number>; count: number }>;
+  /** 兩檔共同持有的成分股檔數 */
+  common: Record<string, Record<string, number>>;
+  /** 所有持股的聯集；lots 只有投信完整持股的 ETF 才有 */
+  holdings: Array<{ symbol: string; name: string; weights: Record<string, number>; lots: Record<string, number>; count: number }>;
   sectors: Array<Record<string, number | string>>;
   metrics: Record<string, Metrics>;
   normalized: Array<Record<string, number | string>>;

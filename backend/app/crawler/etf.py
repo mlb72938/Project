@@ -8,9 +8,11 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.crawler import twse
 from app.models import EtfProfile
 
 logger = logging.getLogger(__name__)
@@ -198,8 +200,19 @@ def get_profile(
         db.add(row)
     for k, v in data.items():
         setattr(row, k, v)
+    # 台股 ETF 以官方名稱為準（Yahoo 給的是投信英文名稱）
+    if official := twse.official_name(db, symbol):
+        row.name = official
     row.fetched_at = now
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # 另一個請求同時建立了同一檔 ETF 的資料（例如同時開啟 ETF 比較頁）：改用已寫入的那一筆
+        db.rollback()
+        existing = db.get(EtfProfile, symbol)
+        if existing is None:
+            raise
+        return existing
     return row
 
 

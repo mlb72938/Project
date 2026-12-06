@@ -4,9 +4,9 @@
 """
 
 import logging
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -103,6 +103,42 @@ def refresh_one(db: Session, code: str, today: date | None = None) -> bool:
     if snap is None:
         return False
     return store(db, snap, today)
+
+
+_attempts: dict[str, datetime] = {}  # 最近一次抓取失敗或沒有資料的時間（避免每次查詢都重抓）
+RETRY_AFTER = timedelta(hours=1)
+
+
+def ensure_fresh(db: Session, code: str, max_age_hours: float = 20) -> None:
+    """查詢時順便確保持股是新的：投信支援、但沒有快照或快照太舊，就當場抓完整持股。
+
+    不在觀察清單的 ETF 不會被爬蟲更新，比較時也能用完整持股。失敗只記錄（沿用舊資料或改用 Yahoo），
+    一小時內不再重試。
+    """
+    if get_settings().market_data_provider == "demo":
+        return
+    now = datetime.now(UTC)
+    if (last := _attempts.get(code)) and now - last < RETRY_AFTER:
+        return
+    fetched = db.scalar(
+        select(func.max(EtfHoldingSnapshot.fetched_at)).where(EtfHoldingSnapshot.code == code)
+    )
+    if fetched is not None:
+        fetched = fetched if fetched.tzinfo else fetched.replace(tzinfo=UTC)
+        if now - fetched < timedelta(hours=max_age_hours):
+            return
+    if not supported(db, code)[0]:
+        return
+    try:
+        stored = refresh_one(db, code)
+    except Exception as exc:  # noqa: BLE001 - 投信網站暫時無法連線
+        db.rollback()
+        logger.warning("ETF %s 持股即時抓取失敗：%s", code, exc)
+        stored = False
+    if stored:
+        _attempts.pop(code, None)
+    else:
+        _attempts[code] = now
 
 
 def refresh(db: Session, codes: list[str], today: date | None = None) -> int:

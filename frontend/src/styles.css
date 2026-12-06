@@ -298,3 +298,5 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); 
 .badge.up { background: color-mix(in srgb, var(--up) 18%, transparent); color: var(--up); }
 .badge.down { background: color-mix(in srgb, var(--down) 18%, transparent); color: var(--down); }
 .flow-rank td.r { white-space: nowrap; }
+.overlap-count { display: block; font-size: 11px; }
+.lots-cell { display: block; font-size: 11px; }

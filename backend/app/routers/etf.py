@@ -82,6 +82,8 @@ def _code(symbol: str) -> str | None:
 
 def _view(db: Session, p: EtfProfile) -> EtfView:
     code = _code(p.symbol)
+    if code:  # 能從投信抓到完整持股的，就用完整持股（不在觀察清單也當場抓）
+        holdings_crawler.ensure_fresh(db, code)
     eff = holdings_svc.effective_holdings(db, code) if code else None
     if eff:
         return EtfView(p, eff[0], "issuer", eff[1])
@@ -284,6 +286,8 @@ def holdings(
                 raise HTTPException(
                     status.HTTP_502_BAD_GATEWAY, f"投信網站暫時無法連線：{exc}"
                 ) from exc
+    elif ok:
+        holdings_crawler.ensure_fresh(db, info.code)  # 不在觀察清單的 ETF：快照太舊時更新
     v = holdings_svc.view(db, info.code, compare)
     if v is None:
         return EtfHoldingsOut(code=info.code, supported=ok, note=note or "投信尚未公布持股")
@@ -320,22 +324,29 @@ def compare(
         for a in profiles
     }
 
-    # 各檔前 15 大持股的聯集（完整持股的 ETF 也填入其他檔的權重）
-    names, weights, shown = {}, {}, set()
+    # 所有持股的聯集：有投信完整持股的 ETF 列出全部成分股與張數，其他 ETF 只有 Yahoo 前十大
+    names, weights, lots = {}, {}, {}
     for p in profiles:
-        top = sorted(p.holdings, key=lambda h: -h["weight"])[:15]
-        shown |= {h["symbol"] for h in top}
         for h in p.holdings:
             names.setdefault(h["symbol"], h["name"])
             weights.setdefault(h["symbol"], {})[p.symbol] = h["weight"]
-    weights = {k: w for k, w in weights.items() if k in shown}
+            if h.get("lots") is not None:
+                lots.setdefault(h["symbol"], {})[p.symbol] = h["lots"]
     holdings = sorted(
         (
-            {"symbol": s, "name": names[s], "weights": w, "count": len(w)}
+            {
+                "symbol": s,
+                "name": names[s],
+                "weights": w,
+                "lots": lots.get(s, {}),
+                "count": len(w),
+            }
             for s, w in weights.items()
         ),
         key=lambda x: (-x["count"], -max(x["weights"].values())),
     )
+    held = {p.symbol: {h["symbol"] for h in p.holdings} for p in profiles}
+    common = {a: {b: len(held[a] & held[b]) for b in symbols} for a in symbols}
     sectors = sorted({k for p in profiles for k in p.sector_weights})
     sector_rows = [
         {
@@ -377,6 +388,7 @@ def compare(
         period=payload.period,
         profiles=[_out(db, p) for p in profiles],
         overlap=matrix,
+        common=common,
         holdings=holdings,
         sectors=sector_rows,
         metrics=metrics,
