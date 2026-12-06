@@ -56,7 +56,7 @@ def test_rating_uptrend_beats_downtrend():
     r_up = rating.build_rating(up, 0.0, None, [])
     r_down = rating.build_rating(down, 0.0, None, [])
     assert r_up["score"] > 60 > 40 > r_down["score"]
-    expected_missing = {"估值", "基本面品質", "新聞情緒", "相對強弱"}
+    expected_missing = {"估值", "基本面品質", "新聞情緒", "相對強弱", "產業趨勢"}
     assert set(r_up["missing"]) == expected_missing  # 缺資料的面向被排除
     assert sum(f["weight"] for f in r_up["factors"]) == pytest.approx(1.0, abs=1e-2)
     assert [h["key"] for h in r_up["horizons"]] == ["short", "mid", "long"]
@@ -150,7 +150,9 @@ def test_api_risk_rating_optimize(client):
         "valuation",
         "fundamental",
         "sentiment",
+        "industry",
     }
+    assert rt["sector"]["source"] == "yfinance" and rt["sector"]["profile"]
     assert rt["benchmark"] == "^GSPC" and rt["confidence"]["level"] in {"高", "中", "低"}
     assert [x["horizon"] for x in rt["scenarios"]] == ["1 個月", "3 個月", "1 年"]
     assert rt["scenarios"][0]["bear"] < rt["scenarios"][0]["base"] < rt["scenarios"][0]["bull"]
@@ -169,3 +171,17 @@ def test_api_risk_rating_optimize(client):
     # 也可以指定任意商品（不必持有）
     o2 = client.post("/api/portfolio/optimize", json={"symbols": ["SPY", "GLD"], "period": "1y"})
     assert o2.status_code == 200 and "current" not in {p["key"] for p in o2.json()["portfolios"]}
+
+
+def test_score_history_cache():
+    """評分走勢以代號＋最後一根 K 棒快取：同一份資料只算一次，資料更新後重算"""
+    from app.services import rating as r
+
+    ind = indicators(_ohlcv(_close(mu=0.001, sigma=0.01)))
+    r._HISTORY_CACHE.clear()
+    key = ("X", str(ind.index[-1]), len(ind), None, None)
+    first = r.cached_score_history(key, ind, None, 0.0)
+    assert r.cached_score_history(key, ind.iloc[:10], None, 0.0) is first  # 命中快取
+    newer = ("X", str(ind.index[-2]), len(ind) - 1, None, None)
+    assert r.cached_score_history(newer, ind.iloc[:-1], None, 0.0) is not first
+    assert len(r._HISTORY_CACHE) == 2

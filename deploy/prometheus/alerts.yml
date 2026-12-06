@@ -66,6 +66,14 @@ groups:
           summary: "爬蟲 {{ $labels.job }} 近 24 小時失敗 {{ $value }} 次"
           description: "來源網站可能變更格式或封鎖請求。"
 
+      - alert: DataQualityErrors
+        expr: finapp_data_quality_issues_24h{severity="error"} > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.dataset }} 資料驗證失敗 {{ $value }} 次（近 24 小時）"
+          description: "爬到的資料未通過驗證，已保留舊資料。到「系統狀態」頁查看原因，常見是來源網站改版。"
+
   - name: host
     rules:
       - alert: HostHighCpu

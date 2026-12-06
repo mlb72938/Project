@@ -7,7 +7,7 @@ GIT_SHA      := $(shell git rev-parse --short HEAD 2>/dev/null || echo local)
 
 .PHONY: help up up-core stop logs crawler-logs ps status pull deploy rollback smoke trust-ca \
         setup-vm install-runner db backend-dev frontend-dev crawler-dev migrate migration \
-        reset-db test lint check-infra version
+        reset-db test test-live loadtest lint check-infra version
 
 help:          ## 列出所有指令
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -61,6 +61,17 @@ migration:     ## 修改 models.py 後產生新遷移：make migration m="add xx
 # ---------------------------------------------------------------- 品質檢查
 test:
 	cd backend && uv run pytest -q
+test-live:     ## 連線到真實資料來源的契約測試（TWSE / TPEx / 各投信）
+	cd backend && RUN_LIVE=1 uv run pytest -m live -v
+# 高壓測試：對 HOST 施壓（請用 MARKET_DATA_PROVIDER=demo 的獨立環境，不要對正式環境執行）
+HOST     ?= http://127.0.0.1:8000
+USERS    ?= 50
+SPAWN    ?= 5
+DURATION ?= 5m
+loadtest:      ## 高壓測試：make loadtest HOST=... USERS=100 SPAWN=10 DURATION=10m
+	mkdir -p loadtest/reports
+	uvx --from locust==2.48.0 locust -f loadtest/locustfile.py --host $(HOST) --headless \
+	  -u $(USERS) -r $(SPAWN) -t $(DURATION) --csv loadtest/reports/run --html loadtest/reports/run.html
 lint:
 	cd backend && uv run ruff check . && uv run ruff format --check .
 	cd frontend && npm run lint

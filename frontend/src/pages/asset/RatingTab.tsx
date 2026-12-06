@@ -47,6 +47,12 @@ export default function RatingTab({ symbol }: { symbol: string }) {
         </div>
         <div className="panel">
           <h3>各面向評分</h3>
+          {data.sector && (
+            <p className="muted small-text">
+              產業：{data.sector.label}
+              {data.sector.profile && `（基本面與估值套用「${data.sector.profile}」產業門檻）`}
+            </p>
+          )}
           <div className="factors stagger">
             {data.factors.map((f) => (
               <div key={f.key} className={`factor ${f.score == null ? "disabled" : ""}`}>

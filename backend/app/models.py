@@ -57,6 +57,9 @@ class Asset(Base):
     type_source: Mapped[str] = mapped_column(String(10), default="user", server_default="user")
     currency: Mapped[str] = mapped_column(String(10), default="USD")
     data_source: Mapped[str] = mapped_column(String(20), default="")
+    # 產業（評分依產業調整門檻）：sector 為 app/services/sector.py 的產業鍵，industry 為原始產業名稱
+    sector: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    industry: Mapped[str] = mapped_column(String(100), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -235,7 +238,8 @@ class TwEtfInfo(Base):
     code: Mapped[str] = mapped_column(String(10), primary_key=True)  # 0050、00679B
     symbol: Mapped[str] = mapped_column(String(20), index=True)  # 0050.TW、00679B.TWO
     market: Mapped[str] = mapped_column(String(10), default="")  # TWSE / TPEx
-    name: Mapped[str] = mapped_column(String(200), default="")
+    name: Mapped[str] = mapped_column(String(200), default="")  # 交易簡稱，例如「元大台灣50」
+    full_name: Mapped[str] = mapped_column(String(300), default="", server_default="")  # 法定全名
     category: Mapped[str] = mapped_column(String(100), default="")  # 官方「基金類型」
     index_name: Mapped[str] = mapped_column(String(200), default="")
     issuer: Mapped[str] = mapped_column(String(200), default="")
@@ -244,6 +248,8 @@ class TwEtfInfo(Base):
     listing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     has_foreign: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     units: Mapped[float | None] = mapped_column(Float, nullable=True)  # 已發行受益權單位數
+    # 與前一營業日相比的單位數增減（正 = 淨申購、負 = 淨買回；1 張 = 1,000 單位）
+    units_change: Mapped[float | None] = mapped_column(Float, nullable=True)
     nav: Mapped[float | None] = mapped_column(Float, nullable=True)  # 前一營業日淨值
     nav_estimate: Mapped[float | None] = mapped_column(Float, nullable=True)  # 盤中預估淨值
     price: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -253,6 +259,103 @@ class TwEtfInfo(Base):
     holders: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 受益人數
     dividends: Mapped[list] = mapped_column(JSON, default=list)  # [{ex_date, pay_date, amount}]
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TwEtfFlow(Base):
+    """台股 ETF 每日申贖：已發行單位數與增減（MIS all_etf.txt 只提供當天，歷史由此表累積）"""
+
+    __tablename__ = "tw_etf_flows"
+
+    code: Mapped[str] = mapped_column(String(10), primary_key=True)
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    units: Mapped[float] = mapped_column(Float)
+    units_change: Mapped[float | None] = mapped_column(Float, nullable=True)
+    nav: Mapped[float | None] = mapped_column(Float, nullable=True)
+    price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    premium_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # mis = 官方增減欄位；diff = 以前一筆單位數相減推得
+    source: Mapped[str] = mapped_column(String(10), default="mis")
+    # 與前一筆之間有漏抓的營業日（此時 units_change 只代表當天，不含漏抓那幾天）
+    gap: Mapped[bool] = mapped_column(Boolean, default=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TwSecurity(Base):
+    """台股上市櫃證券：交易簡稱、收盤價、產業別（TWSE / TPEx OpenAPI）"""
+
+    __tablename__ = "tw_securities"
+
+    code: Mapped[str] = mapped_column(String(10), primary_key=True)  # 2330、00679B
+    market: Mapped[str] = mapped_column(String(10), default="")  # TWSE / TPEx
+    name: Mapped[str] = mapped_column(String(100), default="")  # 交易簡稱
+    full_name: Mapped[str] = mapped_column(String(300), default="")
+    industry_code: Mapped[str] = mapped_column(String(4), default="")  # 官方產業別代碼，例如 24
+    close: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quote_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TwIndustryIndex(Base):
+    """TWSE 產業類股指數每日收盤（產業趨勢評分用）"""
+
+    __tablename__ = "tw_industry_index"
+
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)  # 半導體類指數
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    close: Mapped[float] = mapped_column(Float)
+
+
+class EtfHoldingSnapshot(Base):
+    """台股 ETF 某一天的完整持股（投信官網公布的股數，不是比例）"""
+
+    __tablename__ = "etf_holding_snapshots"
+    __table_args__ = (UniqueConstraint("code", "as_of", name="uq_etf_holding_snapshot"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(10), index=True)
+    as_of: Mapped[date] = mapped_column(Date)
+    # fund = 投信公布的全基金持股；pcf = 由申購買回清單（每個申購基數）推算
+    basis: Mapped[str] = mapped_column(String(10), default="fund")
+    source: Mapped[str] = mapped_column(String(20), default="")  # 投信轉接器代號
+    total_units: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    lines: Mapped[list["EtfHoldingLine"]] = relationship(
+        back_populates="snapshot", cascade="all, delete-orphan"
+    )
+
+
+class EtfHoldingLine(Base):
+    __tablename__ = "etf_holding_lines"
+
+    snapshot_id: Mapped[int] = mapped_column(
+        ForeignKey("etf_holding_snapshots.id", ondelete="CASCADE"), primary_key=True
+    )
+    # 台股為代號（2330）；國外股票為投信代碼（AAPL UQ）；期貨含月份（TX 202612）
+    code: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    # stock = 股票（股數）；future = 期貨（口數）；bond = 債券（面額）
+    kind: Mapped[str] = mapped_column(String(10), default="stock")
+    shares: Mapped[int] = mapped_column(BigInteger)
+    amount: Mapped[float | None] = mapped_column(Float, nullable=True)  # 投信揭露的市值（若有）
+
+    snapshot: Mapped[EtfHoldingSnapshot] = relationship(back_populates="lines")
+
+
+class DataQualityIssue(Base):
+    """爬蟲資料驗證結果：error 會阻擋寫入（保留舊資料），warning 照常寫入但記錄下來"""
+
+    __tablename__ = "data_quality_issues"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dataset: Mapped[str] = mapped_column(String(30), index=True)
+    rule: Mapped[str] = mapped_column(String(50))
+    severity: Mapped[str] = mapped_column(String(10))  # error / warning
+    subject: Mapped[str] = mapped_column(String(50), default="")
+    message: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
 
 
 class Alert(Base):

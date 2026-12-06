@@ -380,6 +380,13 @@ class ScorePoint(BaseModel):
     close: float
 
 
+class SectorOut(BaseModel):
+    key: str
+    label: str
+    profile: str  # 套用的產業門檻名稱
+    source: str  # twse / yfinance / holdings / cache
+
+
 class RatingOut(BaseModel):
     symbol: str
     score: float
@@ -397,6 +404,7 @@ class RatingOut(BaseModel):
     risks: list[str]
     missing: list[str]
     plan: TradePlan
+    sector: SectorOut | None = None
     disclaimer: str = "本評價由量化規則自動產生，僅供學習參考，不構成任何投資建議。"
 
 
@@ -476,6 +484,17 @@ class CrawlJobStatus(BaseModel):
     error: str
 
 
+class DataQualityOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    dataset: str
+    rule: str
+    severity: str
+    subject: str
+    message: str
+    created_at: datetime
+
+
 class SystemStatus(BaseModel):
     version: str
     git_sha: str
@@ -486,13 +505,16 @@ class SystemStatus(BaseModel):
     active_alerts: list[AlertOut]
     notifications: list[str]
     grafana_url: str
+    data_quality: list[DataQualityOut] = []  # 近 24 小時的資料驗證問題
 
 
 # ---------- ETF ----------
 class EtfHolding(BaseModel):
     symbol: str
     name: str
-    weight: float
+    weight: float  # 台股 ETF 以「股數 × 收盤價」換算；其他 ETF 為 Yahoo 前十大比例
+    shares: int | None = None
+    lots: float | None = None  # 張（台股，1 張 = 1,000 股）
 
 
 class TwDividend(BaseModel):
@@ -508,6 +530,7 @@ class TwEtfOut(BaseModel):
 
     code: str
     name: str
+    full_name: str = ""
     market: str
     category: str
     index_name: str
@@ -517,6 +540,7 @@ class TwEtfOut(BaseModel):
     listing_date: date | None
     has_foreign: bool | None
     units: float | None
+    units_change: float | None = None  # 當日申贖單位數（正 = 淨申購）
     nav: float | None
     nav_estimate: float | None
     price: float | None
@@ -547,6 +571,9 @@ class EtfProfileOut(BaseModel):
     top1_weight: float | None
     hhi_top10: float | None
     tw: TwEtfOut | None = None
+    # issuer = 投信公布的完整持股（股數）；yahoo = 前十大比例
+    holdings_source: str = "yahoo"
+    holdings_as_of: date | None = None
 
 
 class EtfCompareIn(BaseModel):
@@ -579,3 +606,93 @@ class LookthroughOut(BaseModel):
     etf_value: float
     exposures: list[Exposure]
     overlaps: list[str]
+
+
+class EtfFlowPoint(BaseModel):
+    date: date
+    units: float
+    units_change: float | None
+    lots_change: float | None  # 申贖張數（正 = 淨申購）
+    amount: float | None  # 申贖金額 ≈ 單位數增減 × 淨值
+    nav: float | None
+    price: float | None
+    premium_pct: float | None
+    gap: bool
+
+
+class EtfFlowsOut(BaseModel):
+    code: str
+    name: str
+    points: list[EtfFlowPoint]
+    lots_5d: float | None
+    lots_20d: float | None
+    units_lots: float | None  # 目前已發行張數
+
+
+class EtfFlowRank(BaseModel):
+    code: str
+    symbol: str
+    name: str
+    date: date
+    lots_change: float
+    amount: float | None
+    units_lots: float
+    change_pct: float | None  # 申贖占已發行單位比例
+
+
+class EtfHoldingRow(BaseModel):
+    code: str
+    symbol: str
+    name: str
+    kind: str
+    unit: str
+    shares: int
+    lots: float | None
+    prev_shares: int | None
+    change: float | None
+    passive_change: float | None
+    active_change: float | None
+    change_lots: float | None
+    active_lots: float | None
+    passive_lots: float | None
+    close: float | None
+    value: float | None
+    weight: float | None
+    status: str | None
+    industry: str
+
+
+class EtfIndustryRow(BaseModel):
+    key: str
+    label: str
+    index: str | None
+    weight: float
+    prev_weight: float | None
+    change: float | None
+
+
+class EtfHoldingsOut(BaseModel):
+    code: str
+    supported: bool
+    note: str = ""
+    as_of: date | None = None
+    base_as_of: date | None = None
+    basis: str = ""
+    source: str = ""
+    total_units: float | None = None
+    units_ratio: float | None = None
+    stock_value: float | None = None
+    aum: float | None = None  # 權重的分母：單位數 × 淨值
+    rows: list[EtfHoldingRow] = []
+    industries: list[EtfIndustryRow] = []
+
+
+class EtfHolderOut(BaseModel):
+    etf: str
+    name: str
+    weight: float | None
+    shares: int | None = None
+    lots: float | None = None
+    active_lots: float | None = None
+    as_of: date | None = None
+    source: str = "yahoo"  # issuer = 投信持股張數；yahoo = 前十大比例

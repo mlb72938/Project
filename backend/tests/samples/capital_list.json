@@ -1,0 +1,48 @@
+{
+ "code": 200,
+ "data": {
+  "funds": [
+   {
+    "fundNo": "399",
+    "stockNo": "00982A",
+    "shortName": "主動群益台灣強棒",
+    "stockType": 27,
+    "characteristic": "主動式台股ETF  目標力求超額報酬",
+    "netValue": "17.31",
+    "netChange": "-0.69",
+    "netPercent": "-3.83",
+    "netDate": "2026-12-04T00:00:00+08:00",
+    "netDateFormat": "2026/12/04",
+    "beneficiary": 0,
+    "netTrend": null,
+    "netTrendRange": null,
+    "etfFilterField1": "1",
+    "etfFilterField2": "13",
+    "etfFilterField3": "5",
+    "isStop": 0,
+    "isStockSplitDate": 0
+   },
+   {
+    "fundNo": "195",
+    "stockNo": "00919",
+    "shortName": "群益台灣精選高息",
+    "stockType": 27,
+    "characteristic": "精萃高息、超越經典",
+    "netValue": "27.89",
+    "netChange": "-0.74",
+    "netPercent": "-2.58",
+    "netDate": "2026-12-04T00:00:00+08:00",
+    "netDateFormat": "2026/12/04",
+    "beneficiary": 0,
+    "netTrend": null,
+    "netTrendRange": null,
+    "etfFilterField1": "19",
+    "etfFilterField2": "3",
+    "etfFilterField3": "5",
+    "isStop": 0,
+    "isStockSplitDate": 0
+   }
+  ]
+ },
+ "message": null
+}

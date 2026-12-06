@@ -5,8 +5,10 @@ from datetime import UTC, datetime, timedelta
 
 import pandas as pd
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.crawler import twse
 from app.models import Asset, PriceBar
 from app.services import classify
 from app.services.market_data import (
@@ -65,8 +67,18 @@ def ensure_asset(db: Session, symbol: str, name: str = "", asset_type: str | Non
         raise SymbolNotFound(" / ".join(tried), suggestions) from last_exc
     asset = Asset(symbol=found, name=name)
     _apply_result(asset, result, hint=asset_type)
+    # 台股 ETF 以官方名稱為準（Yahoo 回傳的是投信英文名稱，例如 YUANTA SECURITIES INV TRUST CO）
+    if official := twse.official_name(db, found):
+        asset.name = official
     db.add(asset)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # 另一個請求同時建立了同一檔商品（高壓測試時發現）：改用已建立的那一筆
+        db.rollback()
+        if existing := get_asset(db, found):
+            return existing
+        raise
     _replace_bars(db, asset, result)
     db.commit()
     return asset

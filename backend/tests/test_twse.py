@@ -251,3 +251,108 @@ def test_demo_mode_skips_network(client, monkeypatch):
     monkeypatch.setattr(twse.httpx, "get", lambda *a, **k: pytest.fail("不應連網"))
     with SessionLocal() as db:
         assert twse.refresh(db) == 0
+
+
+# ---------------------------------------------------------------- 名稱修正
+
+
+def test_clean_name():
+    assert twse.clean_name("元大S&amp;P500") == "元大S&P500"
+    assert twse.clean_name("期元大S&amp;P日圓正2(原名：元大S&amp;P日圓正2)") == "期元大S&P日圓正2"
+    # 更名註記裡有括號：直接截到結尾
+    long = (
+        "台新15年期（以上）A-BBB美元電信債券ETF基金"
+        "（原名稱：新光15年期（以上）A-BBB美元電信債券ETF基金）"
+    )
+    assert twse.clean_name(long) == "台新15年期（以上）A-BBB美元電信債券ETF基金"
+    assert twse.clean_name(
+        "國泰永續高股息(基金之配息來源可能為收益平準金且並無保證收益及配息)"
+    ) == ("國泰永續高股息")
+    assert twse.clean_name("元大　台灣50 ") == "元大 台灣50"
+
+
+def test_refresh_fixes_names_and_records_flows(client, fake_twse, monkeypatch):
+    import copy
+    from datetime import UTC, datetime
+
+    from app.database import SessionLocal
+    from app.models import Asset, DataQualityIssue, TwEtfFlow, TwEtfInfo, TwSecurity
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "market_data_provider", "demo")
+    client.post("/api/assets", json={"symbol": "0050"})
+    monkeypatch.setattr(settings, "market_data_provider", "yfinance")
+
+    nav = copy.deepcopy(NAV)
+    rows = nav["a1"][0]["msgArray"]
+    rows[0]["d"] = 20000000  # 0050 淨申購 20,000 張
+    rows[1]["b"] = "元大美國政府20年期(以上)債券證券投資信託基金"  # MIS 給法定全名
+    fake_twse["responses"][twse.URL_NAV] = nav
+    basic = copy.deepcopy(BASIC)
+    basic[0]["基金簡稱"] = "元大台灣50(原名：元大台灣卓越50)"
+    basic[0]["基金中文名稱"] = "元大台灣卓越50證券投資信託基金"
+    fake_twse["responses"][twse.URL_BASIC] = basic
+    with SessionLocal() as db:
+        # 交易所的交易簡稱優先
+        db.add(
+            TwSecurity(
+                code="00679B",
+                market="TPEx",
+                name="元大美債20年",
+                full_name="",
+                industry_code="",
+                updated_at=datetime.now(UTC),
+            )
+        )
+        db.commit()
+        twse.refresh(db, today=date(2026, 11, 24))
+        info = db.get(TwEtfInfo, "0050")
+        assert info.name == "元大台灣50" and info.full_name == "元大台灣卓越50證券投資信託基金"
+        assert info.units_change == 20000000
+        b = db.get(TwEtfInfo, "00679B")
+        assert b.name == "元大美債20年" and b.full_name.endswith("證券投資信託基金")
+        # 目錄中的台股 ETF 名稱改成官方名稱（不再是 Yahoo 的投信英文名稱）
+        assert db.query(Asset).filter_by(symbol="0050.TW").one().name == "元大台灣50"
+        flow = db.get(TwEtfFlow, ("0050", date(2026, 11, 23)))
+        assert (flow.units_change, flow.source, flow.gap) == (20000000, "mis", False)
+        assert db.get(TwEtfFlow, ("00632R", date(2026, 11, 23))).units_change is None
+
+        # 隔一個交易日：00632R 沒有增減欄位 → 以單位數相減推得；0050 官方增減與差額不符 → warning
+        rows[0].update({"c": 26407000000 + 5000000, "d": 1000000, "i": "20261124"})
+        rows[2].update({"c": 2041707730 - 3000000, "i": "20261124"})
+        rows[1]["i"] = "20261124"
+        twse.refresh(db, today=date(2026, 11, 24))
+        r = db.get(TwEtfFlow, ("00632R", date(2026, 11, 24)))
+        assert (r.units_change, r.source) == (-3000000, "diff")
+        rules = {(i.subject, i.rule) for i in db.query(DataQualityIssue)}
+        assert ("0050", "units_change_mismatch") in rules
+
+    f = client.get("/api/etf/0050/flows").json()
+    assert [p["lots_change"] for p in f["points"]] == [20000, 1000]
+    assert f["lots_5d"] == 21000 and f["units_lots"] == pytest.approx(26412000)
+    top = client.get("/api/etf/flows/top?side=redeem").json()
+    assert top[0]["code"] == "00632R" and top[0]["lots_change"] == -3000
+    assert client.get("/api/etf/flows/top?side=create").json()[0]["code"] == "0050"
+
+
+def test_due_after_close_checkpoints(anon):
+    from datetime import UTC, datetime
+
+    from app.database import SessionLocal
+    from app.models import CrawlRun
+
+    with SessionLocal() as db:
+        # 週五 16:00（台北）成功跑過一次
+        db.add(
+            CrawlRun(
+                job="tw_etf_info",
+                status="success",
+                started_at=datetime(2026, 12, 4, 8, 0, tzinfo=UTC),
+            )
+        )
+        db.commit()
+        at = lambda h, m, d=4: datetime(2026, 12, d, h, m, tzinfo=UTC)  # noqa: E731
+        assert not jobs.due(db, "tw_etf_info", 6, now=at(9, 20))  # 17:20：還沒到收盤後更新時點
+        assert jobs.due(db, "tw_etf_info", 6, now=at(9, 40))  # 17:40：過了 17:30
+        assert jobs.due(db, "tw_etf_info", 6, now=at(14, 1))  # 超過 6 小時
+        assert jobs.due(db, "never_ran", 6)

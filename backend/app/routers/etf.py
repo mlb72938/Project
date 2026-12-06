@@ -1,15 +1,32 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from dataclasses import dataclass
+from datetime import date
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import get_settings
 from app.crawler import etf as etf_svc
+from app.crawler import holdings as holdings_crawler
 from app.crawler import twse
 from app.database import get_db
-from app.models import EtfProfile, Holding, User
-from app.schemas import EtfCompareIn, EtfCompareOut, EtfProfileOut, LookthroughOut, TwEtfOut
+from app.models import EtfHoldingSnapshot, EtfProfile, Holding, TwEtfFlow, TwEtfInfo, User
+from app.schemas import (
+    EtfCompareIn,
+    EtfCompareOut,
+    EtfFlowPoint,
+    EtfFlowRank,
+    EtfFlowsOut,
+    EtfHolderOut,
+    EtfHoldingsOut,
+    EtfProfileOut,
+    LookthroughOut,
+    TwEtfOut,
+)
 from app.security import get_current_user
 from app.services import analytics, prices
+from app.services import holdings as holdings_svc
 from app.services.market_data import MarketDataError
 
 router = APIRouter(prefix="/api/etf", tags=["etf"])
@@ -41,7 +58,38 @@ def _tw_out(db: Session, symbol: str) -> TwEtfOut | None:
     return out
 
 
-def _out(db: Session, p: EtfProfile) -> EtfProfileOut:
+@dataclass
+class EtfView:
+    """ETF 資料加上實際採用的持股：台股 ETF 有投信持股張數時用完整持股，否則用 Yahoo 前十大"""
+
+    profile: EtfProfile
+    holdings: list[dict]
+    source: str = "yahoo"
+    as_of: date | None = None
+
+    @property
+    def symbol(self) -> str:
+        return self.profile.symbol
+
+    @property
+    def sector_weights(self) -> dict:
+        return self.profile.sector_weights or {}
+
+
+def _code(symbol: str) -> str | None:
+    return symbol.split(".")[0] if twse.tw_symbol(symbol) else None
+
+
+def _view(db: Session, p: EtfProfile) -> EtfView:
+    code = _code(p.symbol)
+    eff = holdings_svc.effective_holdings(db, code) if code else None
+    if eff:
+        return EtfView(p, eff[0], "issuer", eff[1])
+    return EtfView(p, p.holdings or [])
+
+
+def _out(db: Session, v: EtfView) -> EtfProfileOut:
+    p = v.profile
     tw = _tw_out(db, p.symbol)
     # 台股 ETF 以官方資料為準（Yahoo 的名稱是投信名稱、規模偶有錯誤）
     return EtfProfileOut(
@@ -52,13 +100,15 @@ def _out(db: Session, p: EtfProfile) -> EtfProfileOut:
         expense_ratio=p.expense_ratio,
         total_assets=(tw.aum if tw else None) or p.total_assets,
         turnover=p.turnover,
-        holdings=p.holdings,
+        holdings=v.holdings,
         sector_weights=p.sector_weights,
         asset_classes=p.asset_classes,
         data_source=p.data_source,
         fetched_at=p.fetched_at,
-        **etf_svc.concentration(p),
+        **etf_svc.concentration(v),
         tw=tw,
+        holdings_source=v.source,
+        holdings_as_of=v.as_of,
     )
 
 
@@ -95,16 +145,149 @@ def _load(db: Session, symbol: str, refresh: bool = False) -> EtfProfile:
     return p
 
 
-@router.get("/holders/{stock}")
+@router.get("/holders/{stock}", response_model=list[EtfHolderOut])
 def holders(stock: str, _: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """已快取的 ETF 中，哪些持有這檔股票（依權重排序）。"""
+    """哪些 ETF 持有這檔股票：台股 ETF 以投信持股張數為準，其他 ETF 比對 Yahoo 前十大。"""
     stock = stock.strip().upper()
-    out = []
+    out: list[EtfHolderOut] = []
+    with_shares = set()
+    names = dict(db.execute(select(TwEtfInfo.code, TwEtfInfo.name)).all())
+    for h in holdings_svc.holders_of(db, stock):
+        info = db.get(TwEtfInfo, h["etf"])
+        with_shares.add(h["etf"])
+        out.append(
+            EtfHolderOut(
+                etf=info.symbol if info else h["etf"],
+                name=names.get(h["etf"], ""),
+                weight=h["weight"],
+                shares=h["shares"],
+                lots=h["lots"],
+                active_lots=h["active_lots"],
+                as_of=h["as_of"],
+                source="issuer",
+            )
+        )
     for p in db.scalars(select(EtfProfile)):
+        if _code(p.symbol) in with_shares:
+            continue
         for h in p.holdings or []:
             if h["symbol"].upper() == stock:
-                out.append({"etf": p.symbol, "name": p.name, "weight": h["weight"]})
-    return sorted(out, key=lambda x: -x["weight"])
+                out.append(EtfHolderOut(etf=p.symbol, name=p.name, weight=h["weight"]))
+    return sorted(out, key=lambda x: (-(x.shares or 0), -(x.weight or 0)))
+
+
+@router.get("/flows/top", response_model=list[EtfFlowRank])
+def flows_top(
+    side: Literal["create", "redeem"] = "create",
+    by: Literal["lots", "amount"] = "lots",
+    limit: int = Query(default=10, ge=1, le=50),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """最新一個交易日全市場的申購（create）或買回（redeem）排行"""
+    day = db.scalar(select(func.max(TwEtfFlow.date)))
+    if day is None:
+        return []
+    rows = []
+    for f, info in db.execute(
+        select(TwEtfFlow, TwEtfInfo)
+        .join(TwEtfInfo, TwEtfInfo.code == TwEtfFlow.code)
+        .where(TwEtfFlow.date == day, TwEtfFlow.units_change.is_not(None))
+    ).all():
+        ch = f.units_change or 0
+        if (side == "create" and ch <= 0) or (side == "redeem" and ch >= 0):
+            continue
+        before = f.units - ch
+        rows.append(
+            EtfFlowRank(
+                code=f.code,
+                symbol=info.symbol,
+                name=info.name,
+                date=f.date,
+                lots_change=ch / holdings_svc.LOT,
+                amount=ch * f.nav if f.nav else None,
+                units_lots=f.units / holdings_svc.LOT,
+                change_pct=ch / before if before > 0 else None,
+            )
+        )
+    key = (lambda r: abs(r.amount or 0)) if by == "amount" else (lambda r: abs(r.lots_change))
+    return sorted(rows, key=key, reverse=True)[:limit]
+
+
+def _tw_info_or_404(db: Session, symbol: str) -> TwEtfInfo:
+    info = twse.get(db, symbol) if twse.tw_symbol(symbol) else None
+    if info is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, f"{symbol.upper()} 不是台股 ETF，或尚無官方資料"
+        )
+    return info
+
+
+@router.get("/{symbol}/flows", response_model=EtfFlowsOut)
+def flows(
+    symbol: str,
+    days: int = Query(default=60, ge=5, le=500),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """台股 ETF 每日申贖張數（歷史從開始記錄那天累積）"""
+    info = _tw_info_or_404(db, symbol)
+    points = [
+        EtfFlowPoint(
+            date=f.date,
+            units=f.units,
+            units_change=f.units_change,
+            lots_change=f.units_change / holdings_svc.LOT if f.units_change is not None else None,
+            amount=f.units_change * f.nav if f.units_change is not None and f.nav else None,
+            nav=f.nav,
+            price=f.price,
+            premium_pct=f.premium_pct,
+            gap=f.gap,
+        )
+        for f in twse.flows(db, info.code, days)
+    ]
+
+    def total(n):
+        vals = [p.lots_change for p in points[-n:] if p.lots_change is not None]
+        return sum(vals) if vals else None
+
+    return EtfFlowsOut(
+        code=info.code,
+        name=info.name,
+        points=points,
+        lots_5d=total(5),
+        lots_20d=total(20),
+        units_lots=info.units / holdings_svc.LOT if info.units else None,
+    )
+
+
+@router.get("/{symbol}/holdings", response_model=EtfHoldingsOut)
+def holdings(
+    symbol: str,
+    compare: int = Query(default=1, ge=1, le=60, description="與往前第幾期持股比較"),
+    refresh: bool = False,
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """台股 ETF 完整持股張數與變化（被動 = 申贖帶來的增減，主動 = 經理人買賣）"""
+    info = _tw_info_or_404(db, symbol)
+    ok, note = holdings_crawler.supported(db, info.code)
+    has_any = db.scalar(
+        select(EtfHoldingSnapshot.id).where(EtfHoldingSnapshot.code == info.code).limit(1)
+    )
+    if ok and (refresh or not has_any):
+        try:
+            holdings_crawler.refresh_one(db, info.code)
+        except Exception as exc:  # noqa: BLE001 - 投信網站暫時無法連線：有舊資料就照常顯示
+            db.rollback()
+            if not has_any:
+                raise HTTPException(
+                    status.HTTP_502_BAD_GATEWAY, f"投信網站暫時無法連線：{exc}"
+                ) from exc
+    v = holdings_svc.view(db, info.code, compare)
+    if v is None:
+        return EtfHoldingsOut(code=info.code, supported=ok, note=note or "投信尚未公布持股")
+    return EtfHoldingsOut(supported=ok, note=note, **v)
 
 
 @router.get("/{symbol}", response_model=EtfProfileOut)
@@ -114,14 +297,15 @@ def profile(
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return _out(db, _load(db, symbol, refresh))
+    return _out(db, _view(db, _load(db, symbol, refresh)))
 
 
 @router.post("/compare", response_model=EtfCompareOut)
 def compare(
     payload: EtfCompareIn, _: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
-    profiles = list({p.symbol: p for p in (_load(db, s) for s in payload.symbols)}.values())
+    loaded = list({p.symbol: p for p in (_load(db, s) for s in payload.symbols)}.values())
+    profiles = [_view(db, p) for p in loaded]
     symbols = [p.symbol for p in profiles]
 
     matrix = {
@@ -136,12 +320,15 @@ def compare(
         for a in profiles
     }
 
-    # 所有前十大持股的聯集
-    names, weights = {}, {}
+    # 各檔前 15 大持股的聯集（完整持股的 ETF 也填入其他檔的權重）
+    names, weights, shown = {}, {}, set()
     for p in profiles:
+        top = sorted(p.holdings, key=lambda h: -h["weight"])[:15]
+        shown |= {h["symbol"] for h in top}
         for h in p.holdings:
             names.setdefault(h["symbol"], h["name"])
             weights.setdefault(h["symbol"], {})[p.symbol] = h["weight"]
+    weights = {k: w for k, w in weights.items() if k in shown}
     holdings = sorted(
         (
             {"symbol": s, "name": names[s], "weights": w, "count": len(w)}
@@ -158,6 +345,21 @@ def compare(
         }
         for k in sectors
     ]
+    if any(_code(p.symbol) for p in profiles):  # 台股 ETF：依持股張數換算的官方產業別
+        tw_sectors: dict[str, dict] = {}
+        for p in profiles:
+            code = _code(p.symbol)
+            for row in holdings_svc.industry_exposure(db, code) if code else []:
+                tw_sectors.setdefault(row["key"], {"sector": row["key"], "label": row["label"]})
+                tw_sectors[row["key"]][p.symbol] = row["weight"]
+        if tw_sectors:
+            sector_rows = [
+                {**r, **{p.symbol: r.get(p.symbol, 0) for p in profiles}}
+                for r in sorted(
+                    tw_sectors.values(),
+                    key=lambda r: -max(v for k, v in r.items() if k not in ("sector", "label")),
+                )
+            ]
 
     rf = get_settings().risk_free_rate
     closes, metrics = {}, {}
@@ -207,14 +409,16 @@ def lookthrough(user: User = Depends(get_current_user), db: Session = Depends(ge
         value = h.quantity * last
         total += value
         p = None if _known_non_fund(h.asset) else etf_svc.get_profile(db, h.asset.symbol)
-        if p is not None and etf_svc.is_etf(p):
+        v = _view(db, p) if p is not None else None
+        if v is not None and v.holdings:
             etf_value += value
             covered = 0.0
-            for c in p.holdings:
+            for c in v.holdings:
                 add(c["symbol"], c["name"], value * c["weight"], p.symbol)
                 covered += c["weight"]
-            if covered < 1:
-                add(f"其他（{p.symbol}）", "前十大以外成分股", value * (1 - covered), p.symbol)
+            if covered < 0.999:
+                label = "未揭露部分" if v.source == "issuer" else "前十大以外成分股"
+                add(f"其他（{p.symbol}）", label, value * (1 - covered), p.symbol)
         else:
             add(h.asset.symbol, h.asset.name, value, "直接持有")
     rows = sorted(exposure.values(), key=lambda e: -e["value"])

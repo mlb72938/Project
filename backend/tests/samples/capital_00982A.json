@@ -1,0 +1,51 @@
+{
+ "code": 200,
+ "data": {
+  "pcf": {
+   "fundName": "群益台灣精選強棒主動式ETF基金",
+   "date1": "2026-12-04",
+   "date2": "2026-12-03",
+   "nav": 44365919805.0,
+   "totUnit": 2464436000.0,
+   "tUnit": 500000.0
+  },
+  "stocks": [
+   {
+    "date1": "2026/12/4 上午 12:00:00",
+    "stocNo": "3105",
+    "stocName": "穩懋",
+    "weight": 9.7374,
+    "weightRound": 9.74,
+    "share": 7059000.0,
+    "shareFormat": "7,059,000",
+    "stocEname": "Win",
+    "replace": null,
+    "smallStatus": null
+   },
+   {
+    "date1": "2026/12/4 上午 12:00:00",
+    "stocNo": "2454",
+    "stocName": "聯發科",
+    "weight": 8.6174,
+    "weightRound": 8.62,
+    "share": 957000.0,
+    "shareFormat": "957,000",
+    "stocEname": "MediaTek",
+    "replace": null,
+    "smallStatus": null
+   },
+   {
+    "date1": "2026/12/4 上午 12:00:00",
+    "stocNo": "2330",
+    "stocName": "台積電",
+    "weight": 8.3957,
+    "weightRound": 8.4,
+    "share": 1609000.0,
+    "shareFormat": "1,609,000",
+    "stocEname": "TSMC",
+    "replace": null,
+    "smallStatus": null
+   }
+  ]
+ }
+}

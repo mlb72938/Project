@@ -329,6 +329,8 @@ export interface RatingResult {
   strengths: string[];
   risks: string[];
   missing: string[];
+  /** 產業：個股套用的產業門檻；ETF 為依持股產業曝險 */
+  sector: { key: string; label: string; profile: string; source: string } | null;
   plan: {
     close: number;
     support_20d: number;
@@ -407,18 +409,27 @@ export interface SystemStatus {
   active_alerts: AlertItem[];
   notifications: string[];
   grafana_url: string;
+  /** 近 24 小時的資料驗證問題（error 已阻擋寫入、保留舊資料） */
+  data_quality: Array<{ dataset: string; rule: string; severity: "error" | "warning"; subject: string; message: string; created_at: string }>;
 }
 
 export interface EtfHolding {
   symbol: string;
   name: string;
+  /** 台股 ETF：股數 × 收盤價 ÷ 基金規模；其他 ETF：Yahoo 前十大比例 */
   weight: number;
+  shares?: number | null;
+  /** 張（台股，1 張 = 1,000 股） */
+  lots?: number | null;
 }
 
 /** 台股 ETF 官方資料（TWSE / TPEx） */
 export interface TwEtf {
   code: string;
+  /** 交易簡稱 */
   name: string;
+  /** 法定全名 */
+  full_name: string;
   market: "TWSE" | "TPEx" | string;
   category: string;
   index_name: string;
@@ -428,6 +439,8 @@ export interface TwEtf {
   listing_date: string | null;
   has_foreign: boolean | null;
   units: number | null;
+  /** 當日申贖單位數（正 = 淨申購、負 = 淨買回） */
+  units_change: number | null;
   nav: number | null;
   nav_estimate: number | null;
   price: number | null;
@@ -459,6 +472,91 @@ export interface EtfProfile {
   top1_weight: number | null;
   hhi_top10: number | null;
   tw: TwEtf | null;
+  /** issuer = 投信公布的完整持股（張數）；yahoo = 前十大比例 */
+  holdings_source: "issuer" | "yahoo";
+  holdings_as_of: string | null;
+}
+
+export interface EtfFlowPoint {
+  date: string;
+  units: number;
+  units_change: number | null;
+  /** 申贖張數（正 = 淨申購） */
+  lots_change: number | null;
+  amount: number | null;
+  nav: number | null;
+  price: number | null;
+  premium_pct: number | null;
+  gap: boolean;
+}
+
+export interface EtfFlows {
+  code: string;
+  name: string;
+  points: EtfFlowPoint[];
+  lots_5d: number | null;
+  lots_20d: number | null;
+  units_lots: number | null;
+}
+
+export interface EtfFlowRank {
+  code: string;
+  symbol: string;
+  name: string;
+  date: string;
+  lots_change: number;
+  amount: number | null;
+  units_lots: number;
+  change_pct: number | null;
+}
+
+export interface EtfHoldingRow {
+  code: string;
+  symbol: string;
+  name: string;
+  kind: "stock" | "future" | "bond";
+  unit: string;
+  shares: number;
+  lots: number | null;
+  prev_shares: number | null;
+  change: number | null;
+  passive_change: number | null;
+  active_change: number | null;
+  change_lots: number | null;
+  active_lots: number | null;
+  passive_lots: number | null;
+  close: number | null;
+  value: number | null;
+  weight: number | null;
+  status: "new" | "removed" | "increased" | "decreased" | "unchanged" | null;
+  industry: string;
+}
+
+export interface EtfHoldings {
+  code: string;
+  supported: boolean;
+  note: string;
+  as_of: string | null;
+  base_as_of: string | null;
+  basis: string;
+  source: string;
+  total_units: number | null;
+  units_ratio: number | null;
+  stock_value: number | null;
+  aum: number | null;
+  rows: EtfHoldingRow[];
+  industries: Array<{ key: string; label: string; index: string | null; weight: number; prev_weight: number | null; change: number | null }>;
+}
+
+export interface EtfHolder {
+  etf: string;
+  name: string;
+  weight: number | null;
+  shares: number | null;
+  lots: number | null;
+  active_lots: number | null;
+  as_of: string | null;
+  source: "issuer" | "yahoo";
 }
 
 export interface EtfCompare {
@@ -500,8 +598,12 @@ export const api = {
   etf: (symbol: string, refresh = false) =>
     request<EtfProfile>(`/api/etf/${encodeURIComponent(symbol)}${refresh ? "?refresh=true" : ""}`),
   etfCompare: (symbols: string[], period: Period) => request<EtfCompare>("/api/etf/compare", json("POST", { symbols, period })),
-  etfHolders: (stock: string) =>
-    request<Array<{ etf: string; name: string; weight: number }>>(`/api/etf/holders/${encodeURIComponent(stock)}`),
+  etfHolders: (stock: string) => request<EtfHolder[]>(`/api/etf/holders/${encodeURIComponent(stock)}`),
+  etfHoldings: (symbol: string, compare = 1, refresh = false) =>
+    request<EtfHoldings>(`/api/etf/${encodeURIComponent(symbol)}/holdings${qs({ compare, refresh: refresh ? "true" : undefined })}`),
+  etfFlows: (symbol: string, days = 60) => request<EtfFlows>(`/api/etf/${encodeURIComponent(symbol)}/flows?days=${days}`),
+  etfFlowsTop: (side: "create" | "redeem", limit = 10) =>
+    request<EtfFlowRank[]>(`/api/etf/flows/top${qs({ side, limit })}`),
   lookthrough: () => request<Lookthrough>("/api/portfolio/lookthrough"),
   myActivity: (method?: string) => request<AuditEntry[]>(`/api/audit/me${qs({ limit: 200, method })}`),
   overview: () => request<MarketOverview>("/api/market/overview"),
@@ -543,3 +645,15 @@ export const pct = (v: number | null | undefined, digits = 2) =>
 export const num = (v: number | null | undefined, digits = 2) =>
   v == null ? "—" : v.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
 export const tone = (v: number | null | undefined) => (v == null ? "" : v >= 0 ? "up" : "down");
+/** 帶正負號的數字，例如 +1,500、-320 */
+export const signed = (v: number | null | undefined, digits = 0) =>
+  v == null ? "—" : `${v > 0 ? "+" : ""}${num(v, digits)}`;
+/** 金額：兆 / 億 */
+export const money = (v: number | null | undefined) => {
+  if (v == null) return "—";
+  const a = Math.abs(v);
+  if (a >= 1e12) return `${(v / 1e12).toFixed(2)} 兆`;
+  if (a >= 1e8) return `${(v / 1e8).toFixed(1)} 億`;
+  if (a >= 1e4) return `${(v / 1e4).toFixed(0)} 萬`;
+  return num(v, 0);
+};

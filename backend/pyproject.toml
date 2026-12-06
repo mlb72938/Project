@@ -40,6 +40,7 @@ ignore = ["B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["live: 連線到真實資料來源（每個交易日晚上排程執行，需 RUN_LIVE=1）"]
 
 [tool.ruff.lint.per-file-ignores]
 # 這兩個檔案含大量中文建議文字，不強制斷行

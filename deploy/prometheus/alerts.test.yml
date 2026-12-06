@@ -50,3 +50,22 @@ tests:
             exp_annotations:
               summary: "爬蟲 market_news 超過 3 小時沒有成功"
               description: "距上次成功 3h 18m 20s。檢查 make crawler-logs 與網路連線。"
+
+  - interval: 1m
+    input_series:
+      # error 會觸發；warning 不會
+      - series: 'finapp_data_quality_issues_24h{dataset="etf_holdings", severity="error"}'
+        values: "0 0 2x30"
+      - series: 'finapp_data_quality_issues_24h{dataset="tw_etf_info", severity="warning"}'
+        values: "5x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DataQualityErrors
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: DataQualityErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, dataset: etf_holdings }
+            exp_annotations:
+              summary: "etf_holdings 資料驗證失敗 2 次（近 24 小時）"
+              description: "爬到的資料未通過驗證，已保留舊資料。到「系統狀態」頁查看原因，常見是來源網站改版。"

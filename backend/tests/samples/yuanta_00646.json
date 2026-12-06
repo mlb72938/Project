@@ -1,0 +1,32 @@
+{
+ "PCF": {
+  "markcd": "00646",
+  "trandate": "20261203",
+  "osunit": 649485000,
+  "nav": 76.79,
+  "baseunit": 500000
+ },
+ "FundWeights": {
+  "StockWeights": [
+   {
+    "code": "AAPL UQ",
+    "ym": null,
+    "name": "APPLE INC",
+    "ename": "Apple Inc",
+    "weights": 7.8,
+    "qty": 340048.0
+   },
+   {
+    "code": "NVDA UQ",
+    "ym": null,
+    "name": "NVIDIA CORP",
+    "ename": "NVIDIA Corp",
+    "weights": 5.61,
+    "qty": 563866.0
+   }
+  ],
+  "FutureWeights": [],
+  "ETFWeights": [],
+  "BondWeights": []
+ }
+}

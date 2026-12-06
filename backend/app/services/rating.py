@@ -1,19 +1,24 @@
-"""綜合評價：趨勢、動能、風險、估值、情緒五大面向加權評分（0~100）。
+"""綜合評價：趨勢、動能、相對強弱、風險、估值、基本面、情緒、產業趨勢加權評分（0~100）。
 
 設計原則：
 - 每個面向先轉成 0~100 分，再依權重加權；缺資料的面向（例如 ETF 沒有分析師資料）
   會被排除並重新分配權重，避免用假資料評分。
 - 依投資期間（短線 / 中期 / 長期）使用不同權重，給出不同建議。
+- 依產業調整：基本面與估值門檻依產業不同（見 app/services/sector.py 的 SECTOR_PROFILES），
+  例如金融業不看負債權益比；另以「產業趨勢」面向反映產業相對大盤的強弱，分數會隨產業輪動變化。
 - 產出可執行的參考數字：ATR 停損、1% 風險法則下的部位上限、支撐 / 壓力。
 僅供學習參考，不構成投資建議。
 """
 
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
 
 from app.services.analytics import TRADING_DAYS
+from app.services.sector import SECTOR_LABEL, SectorInfo, SectorProfile, Trend, profile
 
 
 def _clip(x: float, lo: float = 0, hi: float = 100) -> float:
@@ -126,7 +131,10 @@ def risk_factor(close: pd.Series, risk_free: float) -> Factor:
     return Factor("risk", "風險", float(score), comment, details)
 
 
-def valuation_factor(exp: dict | None, last_close: float) -> Factor:
+def valuation_factor(
+    exp: dict | None, last_close: float, prof: SectorProfile | None = None
+) -> Factor:
+    prof = prof or profile("default")
     if not exp:
         return Factor("valuation", "估值", None, "無分析師資料（ETF / 加密貨幣通常沒有）")
     parts, details = [], []
@@ -144,9 +152,11 @@ def valuation_factor(exp: dict | None, last_close: float) -> Factor:
         growth = tpe / fpe - 1  # 預估本益比低於目前 → 預期獲利成長
         parts.append(_lin(growth, -0.1, 0.3))
         details.append(f"本益比 {tpe:.1f} → 預估 {fpe:.1f}（隱含獲利成長 {growth * 100:+.0f}%）")
-        if fpe > 40:
+        if fpe > prof.pe_expensive:
             parts.append(30)
-            details.append("預估本益比偏高，估值較貴")
+            details.append(f"預估本益比高於此產業的 {prof.pe_expensive:.0f} 倍，估值較貴")
+        if prof.cyclical and fpe < 10:
+            details.append("景氣循環產業：本益比偏低可能代表獲利處於高峰，宜搭配景氣位置判斷")
     n = exp.get("numberOfAnalystOpinions")
     if isinstance(n, int) and n < 5:
         details.append(f"僅 {n} 位分析師覆蓋，參考性較低")
@@ -189,63 +199,104 @@ def relative_factor(close: pd.Series, bench: pd.Series | None, bench_name: str |
     return Factor("relative", "相對強弱", score, comment, details)
 
 
-def fundamental_factor(exp: dict | None) -> Factor:
+def fundamental_factor(
+    exp: dict | None, prof: SectorProfile | None = None, sector_label: str = ""
+) -> Factor:
+    prof = prof or profile("default")
     if not exp:
         return Factor("fundamental", "基本面品質", None, "無財務資料（ETF / 加密貨幣通常沒有）")
     parts, details = [], []
 
-    def use(key, label, lo, hi, fmt):
+    def use(key, label, band, fmt):
         v = exp.get(key)
+        if band is None:
+            return
         if isinstance(v, (int, float)):
-            parts.append(_lin(v, lo, hi))
+            parts.append(_lin(v, *band))
             details.append(f"{label} {fmt(v)}")
 
     pct = lambda v: f"{v * 100:.1f}%"  # noqa: E731
-    use("returnOnEquity", "ROE", 0, 0.25, pct)
-    use("profitMargins", "淨利率", 0, 0.25, pct)
-    use("revenueGrowth", "營收成長", -0.05, 0.25, pct)
-    use("earningsGrowth", "盈餘成長", -0.1, 0.3, pct)
-    use("debtToEquity", "負債權益比", 200, 30, lambda v: f"{v:.0f}%")  # 越低越好
-    use("currentRatio", "流動比率", 0.8, 2.0, lambda v: f"{v:.2f}")
+    use("returnOnEquity", "ROE", prof.roe, pct)
+    use("profitMargins", "淨利率", prof.margin, pct)
+    use("revenueGrowth", "營收成長", prof.revenue_growth, pct)
+    use("earningsGrowth", "盈餘成長", prof.earnings_growth, pct)
+    use("debtToEquity", "負債權益比", prof.debt_to_equity, lambda v: f"{v:.0f}%")  # 越低越好
+    use("currentRatio", "流動比率", prof.current_ratio, lambda v: f"{v:.2f}")
     fcf = exp.get("freeCashflow")
     if isinstance(fcf, (int, float)):
         parts.append(80 if fcf > 0 else 20)
         details.append("自由現金流為正" if fcf > 0 else "自由現金流為負")
     if len(parts) < 2:
         return Factor("fundamental", "基本面品質", None, "財務資料不足")
+    if sector_label:
+        details.append(f"依「{sector_label}」產業門檻評分")
+    details += prof.notes
     score = float(np.mean(parts))
     comment = "體質優良" if score >= 65 else "體質偏弱" if score <= 35 else "體質普通"
     return Factor("fundamental", "基本面品質", score, comment, details)
 
 
+def industry_factor(trends: list[tuple[float, Trend]] | None) -> Factor:
+    """產業相對大盤的強弱：近 1 個月占 40%、近 3 個月占 60%；ETF 依產業曝險加權。"""
+    if not trends:
+        return Factor("industry", "產業趨勢", None, "無產業趨勢資料")
+    scored, details = [], []
+    for w, t in sorted(trends, key=lambda x: -x[0]):
+        parts = []
+        if t.ret_1m is not None and t.market_1m is not None:
+            parts.append((0.4, _lin(t.ret_1m - t.market_1m, -0.06, 0.06)))
+        if t.ret_3m is not None and t.market_3m is not None:
+            parts.append((0.6, _lin(t.ret_3m - t.market_3m, -0.12, 0.12)))
+        if not parts:
+            continue
+        scored.append((w, sum(a * b for a, b in parts) / sum(a for a, _ in parts)))
+        if len(details) < 4:
+            long = t.ret_3m is not None and t.market_3m is not None
+            r, m = (t.ret_3m, t.market_3m) if long else (t.ret_1m, t.market_1m)
+            share = f"（占 {w:.0%}）" if len(trends) > 1 else ""
+            details.append(
+                f"{t.label}{share}：{t.name} 近 {'3' if long else '1'} 個月 {r * 100:+.1f}%，"
+                f"{t.benchmark} {m * 100:+.1f}%"
+            )
+    if not scored:
+        return Factor("industry", "產業趨勢", None, "產業指數資料不足")
+    total = sum(w for w, _ in scored)
+    score = sum(w * s for w, s in scored) / total
+    comment = "產業強於大盤" if score >= 60 else "產業弱於大盤" if score <= 40 else "產業與大盤同步"
+    return Factor("industry", "產業趨勢", float(score), comment, details)
+
+
 # 不同投資期間的權重
 HORIZON_WEIGHTS = {
     "short": {
-        "trend": 0.20,
-        "momentum": 0.35,
-        "relative": 0.15,
-        "risk": 0.10,
+        "trend": 0.18,
+        "momentum": 0.32,
+        "relative": 0.13,
+        "risk": 0.09,
         "valuation": 0.0,
         "fundamental": 0.0,
-        "sentiment": 0.20,
+        "sentiment": 0.18,
+        "industry": 0.10,
     },
     "mid": {
-        "trend": 0.20,
-        "momentum": 0.15,
-        "relative": 0.15,
-        "risk": 0.15,
-        "valuation": 0.15,
-        "fundamental": 0.10,
-        "sentiment": 0.10,
+        "trend": 0.18,
+        "momentum": 0.14,
+        "relative": 0.13,
+        "risk": 0.14,
+        "valuation": 0.14,
+        "fundamental": 0.09,
+        "sentiment": 0.08,
+        "industry": 0.10,
     },
     "long": {
-        "trend": 0.10,
+        "trend": 0.09,
         "momentum": 0.0,
         "relative": 0.10,
-        "risk": 0.25,
-        "valuation": 0.25,
-        "fundamental": 0.30,
+        "risk": 0.24,
+        "valuation": 0.24,
+        "fundamental": 0.28,
         "sentiment": 0.0,
+        "industry": 0.05,
     },
 }
 HORIZON_LABEL = {
@@ -490,6 +541,31 @@ def score_history(
     return out
 
 
+# 評分走勢只取決於價格序列（每天收盤才變），約占綜合評價 90% 的計算時間（高壓測試量測），
+# 以「代號＋最後一根 K 棒＋基準最後日期」為鍵快取在行程內
+_HISTORY_CACHE: OrderedDict = OrderedDict()
+_HISTORY_MAX = 512
+_HISTORY_LOCK = threading.Lock()
+
+
+def cached_score_history(
+    key: tuple | None, ind: pd.DataFrame, bench: pd.Series | None, risk_free: float
+) -> list[dict]:
+    if key is None:
+        return score_history(ind, bench, risk_free)
+    key = (*key, risk_free)
+    with _HISTORY_LOCK:
+        if key in _HISTORY_CACHE:
+            _HISTORY_CACHE.move_to_end(key)
+            return _HISTORY_CACHE[key]
+    value = score_history(ind, bench, risk_free)
+    with _HISTORY_LOCK:
+        _HISTORY_CACHE[key] = value
+        while len(_HISTORY_CACHE) > _HISTORY_MAX:
+            _HISTORY_CACHE.popitem(last=False)
+    return value
+
+
 def build_rating(
     ind: pd.DataFrame,
     risk_free: float,
@@ -498,8 +574,13 @@ def build_rating(
     bench: pd.Series | None = None,
     bench_name: str | None = None,
     risk_profile: str = "balanced",
+    sector: SectorInfo | None = None,
+    trends: list[tuple[float, Trend]] | None = None,
+    history_key: tuple | None = None,
 ) -> dict:
     close = ind["close"]
+    prof = profile(sector.key) if sector and sector.key else profile("default")
+    sector_label = sector.label if sector and sector.key else ""
     factors = {
         f.key: f
         for f in (
@@ -507,9 +588,10 @@ def build_rating(
             momentum_factor(ind),
             relative_factor(close, bench, bench_name),
             risk_factor(close, risk_free),
-            valuation_factor(expectations, float(close.iloc[-1])),
-            fundamental_factor(expectations),
+            valuation_factor(expectations, float(close.iloc[-1]), prof),
+            fundamental_factor(expectations, prof, sector_label),
             sentiment_factor(news_scores),
+            industry_factor(trends),
         )
     }
     overall, weights = weighted(factors, HORIZON_WEIGHTS["mid"])
@@ -571,5 +653,15 @@ def build_rating(
         "scenarios": scenarios(close),
         "suitability": suitability(risk_profile, vol_1y, plan),
         "checklist": checklist(ind, factors, plan),
-        "history": score_history(ind, bench, risk_free),
+        "history": cached_score_history(history_key, ind, bench, risk_free),
+        "sector": (
+            {
+                "key": sector.key,
+                "label": sector.label,
+                "profile": SECTOR_LABEL.get(sector.key, "一般") if sector.key else "",
+                "source": sector.source,
+            }
+            if sector and (sector.key or sector.label)
+            else None
+        ),
     }
