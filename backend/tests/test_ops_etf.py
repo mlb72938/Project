@@ -103,3 +103,33 @@ def test_stock_is_not_treated_as_etf(client, monkeypatch):
 
     fake.info = {"quoteType": "EQUITY"}
     assert client.get("/api/etf/AAPL").status_code == 404
+
+
+def test_concurrent_etf_profile_creation_reuses_existing(anon, monkeypatch):
+    """兩個請求同時抓同一檔 ETF：後寫入的那個改用已寫入的資料，而不是回 500（開發模式實測發現）"""
+    from datetime import UTC, datetime
+
+    from app.crawler import etf as etf_svc
+    from app.database import SessionLocal
+    from app.models import EtfProfile
+
+    real_fetch = etf_svc.fetch_profile
+
+    def fetch_while_other_request_inserts(symbol):
+        data = real_fetch(symbol)
+        with SessionLocal() as other:  # 模擬另一個請求在這段期間先寫入
+            other.add(
+                EtfProfile(
+                    symbol=symbol,
+                    name="other",
+                    fetched_at=datetime.now(UTC),
+                    **{k: data[k] for k in ("holdings", "sector_weights", "asset_classes")},
+                )
+            )
+            other.commit()
+        return data
+
+    monkeypatch.setattr(etf_svc, "fetch_profile", fetch_while_other_request_inserts)
+    with SessionLocal() as db:
+        row = etf_svc.get_profile(db, "SPY")
+        assert row.symbol == "SPY" and row.name == "other"

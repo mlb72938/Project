@@ -27,6 +27,8 @@ export default function Etf() {
   const [error, setError] = useState("");
   const [holderQ, setHolderQ] = useState("");
   const [holders, setHolders] = useState<EtfHolder[] | null>(null);
+  const [onlyCommon, setOnlyCommon] = useState(false);
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     api.listAssets().then((a) => {
@@ -88,9 +90,11 @@ export default function Etf() {
       }
     if (best) {
       const [a, b, v] = best;
+      const full = [a, b].every((s) => data.profiles.find((p) => p.symbol === s)?.holdings_source === "issuer");
+      const basis = full ? `完整持股（共同持有 ${data.common?.[a]?.[b] ?? 0} 檔）` : "前十大持股";
       out.push(v >= 0.3
-        ? `${a} 與 ${b} 前十大持股重疊 ${pct(v, 0)}，同時持有的分散效果有限，可擇一保留。`
-        : `重疊最高的是 ${a} 與 ${b}（${pct(v, 0)}），整體重疊不高，組合起來有分散效果。`);
+        ? `${a} 與 ${b} ${basis}重疊 ${pct(v, 0)}，同時持有的分散效果有限，可擇一保留。`
+        : `重疊最高的是 ${a} 與 ${b}（${basis}，${pct(v, 0)}），整體重疊不高，組合起來有分散效果。`);
     }
     const withFee = data.profiles.filter((p) => p.expense_ratio != null);
     if (withFee.length >= 2) {
@@ -210,7 +214,13 @@ export default function Etf() {
                         <th>{r}</th>
                         {data.symbols.map((c) => {
                           const v = data.overlap[r][c];
-                          return <td key={c} style={{ background: r === c ? "var(--panel-2)" : overlapColor(v) }}>{r === c ? "—" : pct(v, 0)}</td>;
+                          const n = data.common?.[r]?.[c];
+                          return (
+                            <td key={c} style={{ background: r === c ? "var(--panel-2)" : overlapColor(v) }}>
+                              {r === c ? "—" : pct(v, 0)}
+                              {r !== c && n != null && <small className="muted overlap-count">{n} 檔</small>}
+                            </td>
+                          );
                         })}
                       </tr>
                     ))}
@@ -218,14 +228,14 @@ export default function Etf() {
                 </table>
               </div>
               <p className="muted small-text">
-                重疊度 = 兩檔共同持股的權重取較小者加總。
+                重疊度 = 兩檔共同持股的權重取較小者加總；下方數字為共同持有的成分股檔數。
                 {data.profiles.every((p) => p.holdings_source === "issuer")
                   ? "台股 ETF 以投信公布的完整持股張數換算。"
                   : "Yahoo 只提供前十大持股，這些 ETF 的實際重疊可能更高。"}
               </p>
             </div>
             <div>
-              <h2>{focused?.symbol} 前十大持股{focused?.holdings_source === "issuer" && <small className="muted">（投信公布，{focused.holdings_as_of}）</small>}</h2>
+              <h2>{focused?.symbol} 前十大持股{focused?.holdings_source === "issuer" && <small className="muted">（完整持股共 {focused.holdings.length} 檔，投信公布 {focused.holdings_as_of}）</small>}</h2>
               <div className="panel holdings-list">
                 {focused?.holdings.slice(0, 10).map((h) => (
                   <div key={h.symbol} className="holding-row">
@@ -239,29 +249,60 @@ export default function Etf() {
             </div>
           </div>
 
-          <h2>成分股對照</h2>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr><th>股票</th><th>名稱</th>{data.symbols.map((s, i) => <th key={s} className="r" style={{ color: COLORS[i] }}>{s}</th>)}<th className="r">共同持有</th></tr>
-              </thead>
-              <tbody className="stagger-rows">
-                {data.holdings.map((h) => (
-                  <tr key={h.symbol}>
-                    <td className="mono">{h.symbol}</td>
-                    <td className="muted">{h.name}</td>
-                    {data.symbols.map((s, i) => (
-                      <td key={s} className="r weight-cell">
-                        {h.weights[s] != null ? pct(h.weights[s], 2) : <span className="muted">—</span>}
-                        {h.weights[s] != null && <GrowBar value={h.weights[s]} max={0.3} color={COLORS[i]} />}
-                      </td>
-                    ))}
-                    <td className="r">{h.count > 1 ? <span className="badge">{h.count} 檔</span> : ""}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="title-row" style={{ marginTop: "1.5rem" }}>
+            <h2 style={{ margin: 0 }}>成分股對照</h2>
+            <div className="spacer" />
+            <label className="muted small-text">
+              <input type="checkbox" checked={onlyCommon} onChange={(e) => setOnlyCommon(e.target.checked)} /> 只看共同持有
+            </label>
           </div>
+          <p className="muted small-text">
+            {(() => {
+              const full = data.profiles.filter((p) => p.holdings_source === "issuer").map((p) => p.symbol);
+              const top = data.profiles.filter((p) => p.holdings_source !== "issuer").map((p) => p.symbol);
+              return [
+                full.length ? `${full.join("、")}：投信公布的完整持股（權重與張數）` : "",
+                top.length ? `${top.join("、")}：只有 Yahoo 前十大比例` : "",
+              ].filter(Boolean).join("；");
+            })()}
+            。共 {data.holdings.length} 檔成分股，{data.holdings.filter((h) => h.count > 1).length} 檔被兩檔以上持有。
+          </p>
+          {(() => {
+            const rows = data.holdings.filter((h) => !onlyCommon || h.count > 1);
+            const shown = showAll ? rows : rows.slice(0, 30);
+            return (
+              <>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>股票</th><th>名稱</th>{data.symbols.map((s, i) => <th key={s} className="r" style={{ color: COLORS[i] }}>{s}</th>)}<th className="r">共同持有</th></tr>
+                    </thead>
+                    <tbody className="stagger-rows">
+                      {shown.map((h) => (
+                        <tr key={h.symbol}>
+                          <td className="mono">{h.symbol}</td>
+                          <td className="muted">{h.name}</td>
+                          {data.symbols.map((s, i) => (
+                            <td key={s} className="r weight-cell">
+                              {h.weights[s] != null ? pct(h.weights[s], 2) : <span className="muted">—</span>}
+                              {h.lots?.[s] != null && <small className="muted lots-cell">{num(h.lots[s], 0)} 張</small>}
+                              {h.weights[s] != null && <GrowBar value={h.weights[s]} max={0.3} color={COLORS[i]} />}
+                            </td>
+                          ))}
+                          <td className="r">{h.count > 1 ? <span className="badge">{h.count} 檔</span> : ""}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {rows.length > 30 && (
+                  <button className="ghost" onClick={() => setShowAll((v) => !v)}>
+                    {showAll ? "收合" : `顯示全部 ${rows.length} 檔`}
+                  </button>
+                )}
+              </>
+            );
+          })()}
 
           {data.sectors.length > 0 && (
             <>
@@ -340,7 +381,8 @@ export default function Etf() {
             {holders.some((h) => h.lots != null) && (
               <p className="muted small-text">
                 台股 ETF 合計持有 <b>{num(holders.reduce((s, h) => s + (h.lots ?? 0), 0), 0)}</b> 張
-                （最近一期主動增減 {signed(holders.reduce((s, h) => s + (h.active_lots ?? 0), 0))} 張）
+                {holders.some((h) => h.active_lots != null) &&
+                  `（最近一期主動增減 ${signed(holders.reduce((s, h) => s + (h.active_lots ?? 0), 0))} 張）`}
               </p>
             )}
             <div className="table-wrap">

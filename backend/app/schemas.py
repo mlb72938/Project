@@ -586,6 +586,8 @@ class EtfCompareOut(BaseModel):
     period: str
     profiles: list[EtfProfileOut]
     overlap: dict[str, dict[str, float]]
+    common: dict[str, dict[str, int]] = {}  # 兩檔共同持有的成分股檔數
+    # [{symbol, name, weights: {etf: 權重}, lots: {etf: 張數（投信完整持股才有）}, count}]
     holdings: list[dict]
     sectors: list[dict]
     metrics: dict[str, Metrics]

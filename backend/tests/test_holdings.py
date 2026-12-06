@@ -231,3 +231,78 @@ def test_compare_and_profile_use_issuer_holdings(client, tw_db):
         "lots": 20000,
     }
     assert p["top10_weight"] == pytest.approx((20e6 * 1000 + 6e6 * 1500 + 4e6 * 200) / 100e9)
+
+
+def test_ensure_fresh_fetches_missing_or_stale_holdings_once(tw_db, monkeypatch):
+    """不在觀察清單的 ETF：沒有快照或太舊時當場抓；失敗後一小時內不重抓"""
+    from app.config import get_settings
+
+    calls = []
+    monkeypatch.setattr(get_settings(), "market_data_provider", "yfinance")
+    monkeypatch.setattr(
+        holdings, "refresh_one", lambda db, code, today=None: calls.append(code) or False
+    )
+    holdings._attempts.clear()
+    holdings.ensure_fresh(tw_db, "00981A")  # 沒有快照 → 抓
+    holdings.ensure_fresh(tw_db, "00981A")  # 剛抓過沒資料 → 不重試
+    assert calls == ["00981A"]
+    holdings._attempts.clear()
+    today = date.today()
+    assert holdings.store(tw_db, _snap(today, DAY1, 10e9), today)
+    holdings.ensure_fresh(tw_db, "00981A")  # 快照夠新 → 不抓
+    holdings.ensure_fresh(tw_db, "00878")  # 沒有官方資料、不支援 → 不抓
+    assert calls == ["00981A"]
+
+
+def test_compare_lists_every_holding_with_lots(client, tw_db):
+    """兩檔都有投信完整持股：成分股對照列出全部成分股（不只前十五大）與各檔張數"""
+    now = datetime.now(UTC)
+    extra = {f"{1101 + i}": 1_000_000 for i in range(20)}
+    for code in extra:
+        tw_db.add(
+            TwSecurity(
+                code=code,
+                market="TWSE",
+                name=code,
+                full_name="",
+                industry_code="01",
+                close=10.0,
+                updated_at=now,
+            )
+        )
+    tw_db.add(
+        TwEtfInfo(
+            code="0050",
+            symbol="0050.TW",
+            market="TWSE",
+            name="元大台灣50",
+            category="",
+            index_name="",
+            issuer="元大投信",
+            manager="",
+            units=1e9,
+            nav=100.0,
+            dividends=[],
+            fetched_at=now,
+        )
+    )
+    tw_db.commit()
+    today = date(2026, 12, 4)
+    holdings.store(tw_db, _snap(today, {**DAY1, **extra}, 10e9), today)
+    s = Snapshot(
+        "0050",
+        today,
+        [Line("2330", "", 50_000_000), Line("2454", "", 3_000_000)],
+        "fund",
+        1e9,
+        "yuanta",
+    )
+    holdings.store(tw_db, s, today)
+
+    r = client.post("/api/etf/compare", json={"symbols": ["00981A", "0050"], "period": "1y"}).json()
+    assert {p["holdings_source"] for p in r["profiles"]} == {"issuer"}
+    assert len(r["holdings"]) == 23  # 00981A 的 23 檔全部列出
+    tsmc = r["holdings"][0]
+    assert tsmc["symbol"] == "2330.TW" and tsmc["count"] == 2
+    assert tsmc["lots"] == {"00981A.TW": 20000, "0050.TW": 50000}
+    assert r["common"]["00981A.TW"]["0050.TW"] == 2 and r["common"]["0050.TW"]["0050.TW"] == 2
