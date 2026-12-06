@@ -103,7 +103,9 @@ export function Tabs<T extends string>({
           key={k}
           role="tab"
           aria-selected={k === value}
-          ref={(el) => (refs.current[k] = el)}
+          ref={(el) => {
+            refs.current[k] = el; // React 19：callback ref 不能回傳值（回傳值會被當成清除函式）
+          }}
           className={k === value ? "active" : ""}
           onClick={() => onChange(k)}
         >
