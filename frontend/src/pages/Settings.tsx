@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type RiskProfile } from "../api";
+import { api, type BaseCurrency, type RiskProfile } from "../api";
 import { useAuth } from "../auth";
 import { ACCENTS, type ThemeMode, useTheme } from "../theme";
 
@@ -7,6 +7,14 @@ const MODES: Array<[ThemeMode, string, string, [string, string, string]]> = [
   ["system", "跟隨系統", "依作業系統的深淺色設定自動切換", ["#f4f6f9", "#0b1017", "#2563eb"]],
   ["light", "淺色", "明亮背景，適合白天與投影", ["#f4f6f9", "#ffffff", "#2563eb"]],
   ["dark", "深色", "低亮度背景，長時間看盤較不刺眼", ["#0b1017", "#121923", "#6ea8ff"]],
+];
+
+const CURRENCIES: Array<[BaseCurrency, string]> = [
+  ["TWD", "新台幣"],
+  ["USD", "美元"],
+  ["JPY", "日圓"],
+  ["EUR", "歐元"],
+  ["HKD", "港幣"],
 ];
 
 const PROFILES: Array<[RiskProfile, string, string]> = [
@@ -80,6 +88,18 @@ export default function Settings() {
             onClick={() => save({ risk_profile: k }, `已設定為${label}`)}>
             <b>{label}</b>
             <small>{desc}</small>
+          </button>
+        ))}
+      </div>
+
+      <h2>基準幣別</h2>
+      <p className="muted small-text">投資組合的總值、權重、損益與最佳配置都換算成這個幣別（例如同時持有台股與美股時）。</p>
+      <div className="option-grid">
+        {CURRENCIES.map(([k, label]) => (
+          <button key={k} className={`option ${user?.base_currency === k ? "active" : ""}`}
+            onClick={() => save({ base_currency: k }, `基準幣別已設定為 ${k}`)}>
+            <b>{k}</b>
+            <small>{label}</small>
           </button>
         ))}
       </div>

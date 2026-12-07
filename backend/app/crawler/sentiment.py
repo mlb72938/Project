@@ -1,119 +1,179 @@
 """以關鍵字字典估計新聞標題情緒，分數介於 -1（偏空）到 1（偏多）。
 
-這只是簡易示範：可再替換成 FinBERT 等模型。
+規則（比單純計數更接近人工判讀，測試集見 tests/test_sentiment.py）：
+- 長詞優先、比對過的文字遮蔽：「創新高」不會再被「新高」重複計分。
+- 否定只作用在緊接的詞：「不看好」偏空、「未見衰退」偏多；
+  「不如預期」本身是偏空詞，不會因為含「不」而削弱整句。
+- 程度副詞加權：「大幅成長」「sharply lower」權重 1.5 倍。
+- 英文以字首邊界比對：gain 不會比對到 again、rise 不會比對到 enterprise。
+- 詞有強弱：漲停、暴跌權重 2；「風險」「關稅」這類常出現在中性報導的詞權重 0.5。
+
+仍是規則式方法，只適合當參考；可再替換成 FinBERT 或語言模型。
 """
 
 import re
 
-POSITIVE = [
-    # 中文
-    "上漲",
-    "大漲",
-    "漲停",
-    "飆",
-    "創新高",
-    "新高",
-    "反彈",
-    "回升",
-    "走高",
-    "看好",
-    "樂觀",
-    "成長",
-    "增長",
-    "強勁",
-    "優於預期",
-    "超預期",
-    "獲利",
-    "利多",
-    "買超",
-    "升評",
-    "調升",
-    "擴產",
-    "熱銷",
-    "復甦",
-    "突破",
-    "勁揚",
-    "收紅",
-    "加碼",
-    # English
-    "surge",
-    "soar",
-    "rally",
-    "jump",
-    "gain",
-    "beat",
-    "record high",
-    "upgrade",
-    "bullish",
-    "growth",
-    "strong",
-    "rebound",
-    "outperform",
-    "profit",
-    "optimis",
-    "raise",
-    "rise",
-]
-NEGATIVE = [
-    "下跌",
-    "大跌",
-    "跌停",
-    "重挫",
-    "暴跌",
-    "崩",
-    "新低",
-    "走低",
-    "看壞",
-    "悲觀",
-    "衰退",
-    "疲弱",
-    "低於預期",
-    "不如預期",
-    "虧損",
-    "利空",
-    "賣超",
-    "降評",
-    "調降",
-    "裁員",
-    "危機",
-    "風險",
-    "收黑",
-    "減碼",
-    "通膨升溫",
-    "違約",
-    "制裁",
-    "關稅",
-    "plunge",
-    "slump",
-    "tumble",
-    "drop",
-    "fall",
-    "miss",
-    "downgrade",
-    "bearish",
-    "recession",
-    "weak",
-    "loss",
-    "layoff",
-    "crisis",
-    "default",
-    "selloff",
-    "sell-off",
-    "cut",
-    "decline",
-    "fear",
-]
-_NEGATORS = re.compile(r"(不|未|沒有|not |no )")
+# (詞, 權重)；正值偏多、負值偏空
+ZH: dict[str, float] = {
+    # 偏多
+    "漲停": 2,
+    "創新高": 2,
+    "大漲": 1.5,
+    "飆漲": 1.5,
+    "飆": 1,
+    "勁揚": 1.5,
+    "上漲": 1,
+    "新高": 1,
+    "反彈": 1,
+    "回升": 1,
+    "走高": 1,
+    "收紅": 1,
+    "看好": 1,
+    "樂觀": 1,
+    "成長": 1,
+    "增長": 1,
+    "強勁": 1,
+    "優於預期": 1.5,
+    "超預期": 1.5,
+    "獲利": 0.5,
+    "利多": 1,
+    "買超": 1,
+    "升評": 1.5,
+    "調升": 1,
+    "擴產": 1,
+    "熱銷": 1,
+    "復甦": 1,
+    "突破": 1,
+    "加碼": 1,
+    "轉盈": 1.5,
+    "降息": 0.5,
+    # 偏空
+    "跌停": -2,
+    "暴跌": -2,
+    "崩跌": -2,
+    "崩盤": -2,
+    "重挫": -1.5,
+    "大跌": -1.5,
+    "下跌": -1,
+    "新低": -1,
+    "走低": -1,
+    "收黑": -1,
+    "看壞": -1,
+    "悲觀": -1,
+    "衰退": -1,
+    "疲弱": -1,
+    "低於預期": -1.5,
+    "不如預期": -1.5,
+    "虧損": -1,
+    "利空": -1,
+    "賣超": -1,
+    "降評": -1.5,
+    "調降": -1,
+    "裁員": -1,
+    "危機": -1,
+    "風險": -0.5,
+    "減碼": -1,
+    "通膨升溫": -1,
+    "違約": -1.5,
+    "制裁": -1,
+    "關稅": -0.5,
+    "轉虧": -1.5,
+    "升息": -0.5,
+}
+EN: dict[str, float] = {
+    r"surg(e|es|ed|ing)": 1.5,
+    r"soar(s|ed|ing)?": 1.5,
+    r"rall(y|ies|ied|ying)": 1,
+    r"jump(s|ed|ing)?": 1,
+    r"gain(s|ed|ing)?": 1,
+    r"beat(s|ing)?": 1,
+    r"record high(s)?": 2,
+    r"upgrad(e|es|ed)": 1.5,
+    r"bullish": 1,
+    r"growth": 1,
+    r"strong(er)?": 1,
+    r"rebound(s|ed|ing)?": 1,
+    r"outperform(s|ed|ing)?": 1,
+    r"profit(s|able)?": 0.5,
+    r"optimis(m|tic)": 1,
+    r"rais(e|es|ed|ing)": 0.5,
+    r"ris(e|es|ing)|rose": 1,
+    r"plung(e|es|ed|ing)": -2,
+    r"slump(s|ed|ing)?": -1.5,
+    r"tumbl(e|es|ed|ing)": -1.5,
+    r"drop(s|ped|ping)?": -1,
+    r"fall(s|ing)?|fell": -1,
+    r"miss(es|ed)?": -1,
+    r"downgrad(e|es|ed)": -1.5,
+    r"bearish": -1,
+    r"recession": -1,
+    r"weak(er|ness)?": -1,
+    r"loss(es)?": -1,
+    r"layoff(s)?": -1,
+    r"crisis": -1,
+    r"default(s|ed)?": -1.5,
+    r"sell-?off(s)?": -1.5,
+    r"cut(s)?": -0.5,
+    r"declin(e|es|ed|ing)": -1,
+    r"fear(s)?": -1,
+    r"tariff(s)?": -0.5,
+}
+ZH_NEGATORS = ("不", "未", "沒", "無", "非", "難")
+# 含否定字但不是否定的用語：「不斷上漲」「不僅成長」
+ZH_NOT_NEGATION = ("不斷", "不僅", "不只", "無不", "非常")
+ZH_INTENSIFIERS = ("大幅", "暴", "狂", "急", "強力")
+EN_NEGATION = re.compile(r"\b(not|no|never|without|n't)\b\W*(\w+\W+){0,2}$")
+EN_INTENSIFIER = re.compile(r"\b(sharply|significantly|steeply|massively|strongly)\W+$")
+
+_ZH_ORDER = sorted(ZH, key=len, reverse=True)
+_EN_RE = [(re.compile(rf"\b(?:{p})\b"), w) for p, w in EN.items()]
+
+
+def _zh_score(text: str) -> tuple[float, int]:
+    total, hits = 0.0, 0
+    chars = list(text)
+    s = text
+    for word in _ZH_ORDER:
+        start = 0
+        while (i := s.find(word, start)) >= 0:
+            w = ZH[word]
+            before = s[max(0, i - 2) : i]
+            # 否定詞緊接在前（中間最多隔一個字，例如「不太看好」）→ 方向相反、強度減半
+            negated = any(n in before for n in ZH_NEGATORS) and not word.startswith(ZH_NEGATORS)
+            if negated and not any(x in s[max(0, i - 3) : i] for x in ZH_NOT_NEGATION):
+                w = -w * 0.5
+            if any(s[max(0, i - len(k)) : i] == k for k in ZH_INTENSIFIERS):
+                w *= 1.5
+            total += w
+            hits += 1
+            for j in range(i, i + len(word)):  # 遮蔽已比對的文字，避免短詞重複計分
+                chars[j] = " "
+            s = "".join(chars)
+            start = i + len(word)
+    return total, hits
+
+
+def _en_score(text: str) -> tuple[float, int]:
+    total, hits = 0.0, 0
+    for rx, w0 in _EN_RE:
+        for m in rx.finditer(text):
+            w = w0
+            before = text[max(0, m.start() - 30) : m.start()]
+            if EN_NEGATION.search(before):
+                w = -w * 0.5
+            if EN_INTENSIFIER.search(before):
+                w *= 1.5
+            total += w
+            hits += 1
+    return total, hits
 
 
 def score(text: str) -> float:
-    t = text.lower()
-    pos = sum(t.count(w.lower()) for w in POSITIVE)
-    neg = sum(t.count(w.lower()) for w in NEGATIVE)
-    if pos + neg == 0:
+    t = (text or "").lower()
+    zh, n1 = _zh_score(t)
+    en, n2 = _en_score(t)
+    if n1 + n2 == 0:
         return 0.0
-    s = (pos - neg) / (pos + neg)
-    # 句中有否定詞時削弱強度（粗略處理）
-    if _NEGATORS.search(t):
-        s *= 0.5
-    return round(s, 3)
+    raw = zh + en
+    # 以命中強度正規化到 -1～1：一個中等強度的詞約 ±0.5，多個同方向的詞趨近 ±1
+    return round(raw / (abs(raw) + 1.0), 3)

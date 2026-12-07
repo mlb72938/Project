@@ -56,7 +56,7 @@ def test_rating_uptrend_beats_downtrend():
     r_up = rating.build_rating(up, 0.0, None, [])
     r_down = rating.build_rating(down, 0.0, None, [])
     assert r_up["score"] > 60 > 40 > r_down["score"]
-    expected_missing = {"估值", "基本面品質", "新聞情緒", "相對強弱", "產業趨勢"}
+    expected_missing = {"估值", "基本面品質", "新聞情緒", "相對強弱", "產業趨勢", "籌碼"}
     assert set(r_up["missing"]) == expected_missing  # 缺資料的面向被排除
     assert sum(f["weight"] for f in r_up["factors"]) == pytest.approx(1.0, abs=1e-2)
     assert [h["key"] for h in r_up["horizons"]] == ["short", "mid", "long"]
@@ -151,8 +151,10 @@ def test_api_risk_rating_optimize(client):
         "fundamental",
         "sentiment",
         "industry",
+        "chips",
     }
     assert rt["sector"]["source"] == "yfinance" and rt["sector"]["profile"]
+    assert rt["calibration"] is None  # 尚未回測：畫面標示僅供參考
     assert rt["benchmark"] == "^GSPC" and rt["confidence"]["level"] in {"高", "中", "低"}
     assert [x["horizon"] for x in rt["scenarios"]] == ["1 個月", "3 個月", "1 年"]
     assert rt["scenarios"][0]["bear"] < rt["scenarios"][0]["base"] < rt["scenarios"][0]["bull"]

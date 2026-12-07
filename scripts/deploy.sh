@@ -21,6 +21,21 @@ fi
 
 log() { echo "[$(date '+%F %T')] $*" | tee -a "$STATE_DIR/history.log"; }
 
+# 備份檔交給部署使用者；node-exporter 讀取的指標目錄要先建立（否則 Docker 會以 root 建立）
+export BACKUP_UID BACKUP_GID
+BACKUP_UID="$(id -u)" BACKUP_GID="$(id -g)"
+mkdir -p "${BACKUP_DIR:-./backups}/metrics"
+
+# 部署前先備份：新版本的 migration 改壞資料時可以還原（make restore FILE=...）。
+# 資料庫還沒啟動（第一次部署）時略過；備份失敗就不部署。SKIP_BACKUP=1 可略過（緊急時）。
+predeploy_backup() {
+  if [ "${SKIP_BACKUP:-0}" = 1 ] || [ -z "$("${COMPOSE[@]}" ps --status running -q db 2>/dev/null)" ]; then
+    return 0
+  fi
+  log "部署前備份資料庫"
+  "${COMPOSE[@]}" run --rm --no-deps -T backup sh /backup/backup.sh predeploy 5
+}
+
 # 注意：up 是在 `if up ...` 裡呼叫，bash 在這種情況下會停用 set -e，所以每一步都要明確 return。
 # 否則 pull 失敗（例如 GHCR 未登入）時會沿用本機舊映像繼續，並誤報部署成功。
 up() {
@@ -29,6 +44,10 @@ up() {
 }
 
 log "部署 $NEW_TAG（版本 $NEW_VERSION），目前版本：${PREV_TAG:-無}"
+if ! predeploy_backup; then
+  log "失敗：部署前備份沒有成功，未部署 $NEW_TAG（確認資料庫狀態，或以 SKIP_BACKUP=1 略過）"
+  exit 1
+fi
 if up "$NEW_TAG" && ./scripts/smoke.sh; then
   echo "$NEW_TAG" > "$STATE_DIR/current"
   [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$NEW_TAG" ] && echo "$PREV_TAG" > "$STATE_DIR/previous"

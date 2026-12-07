@@ -240,7 +240,7 @@ export default function Allocation() {
                 ) : (
                   <div className="table-wrap">
                     <table>
-                      <thead><tr><th>代號</th><th className="r">目前</th><th className="r">目標</th><th className="r">調整</th>{data.total_value && <th className="r">金額</th>}</tr></thead>
+                      <thead><tr><th>代號</th><th className="r">目前</th><th className="r">目標</th><th className="r">調整</th>{data.total_value && <th className="r">金額（{data.base_currency}）</th>}</tr></thead>
                       <tbody className="stagger-rows">
                         {data.symbols.map((s) => {
                           const d = focused.weights[s] - (current.weights[s] ?? 0);

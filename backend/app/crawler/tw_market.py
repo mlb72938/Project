@@ -35,7 +35,9 @@ URL_INDEX_HISTORY = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
 
 MARKET_INDEX = "發行量加權股價指數"
 CLOSED = "__closed__"  # 標記休市日，回補時不再重複查詢
-BACKFILL_DAYS = 140  # 回補約 3 個月以上的交易日（產業趨勢需要 63 個交易日）
+# 回補約 2 年（日曆天）：產業趨勢需要 63 個交易日，評分回測需要更長的歷史。
+# 每輪爬蟲回補 25 天、每次查詢間隔 3 秒，約 10 小時補齊，不會對 TWSE 密集請求。
+BACKFILL_DAYS = 730
 _TAIPEI = ZoneInfo("Asia/Taipei")
 HISTORY_INTERVAL = 3.0  # TWSE 網站對密集請求很敏感，指定日期查詢至少間隔 3 秒
 
@@ -166,19 +168,7 @@ def refresh_industry_indices(db: Session, max_backfill: int = 10, today: date | 
         written += 1
     db.commit()
 
-    known = set(
-        db.scalars(
-            select(TwIndustryIndex.date)
-            .where(TwIndustryIndex.date >= today - timedelta(days=BACKFILL_DAYS))
-            .group_by(TwIndustryIndex.date)
-        )
-    )
-    missing = [
-        d
-        for d in (today - timedelta(days=i) for i in range(1, BACKFILL_DAYS))
-        if d.weekday() < 5 and d not in known
-    ]
-    for d in missing[:max_backfill]:
+    for d in missing_days(db, today)[:max_backfill]:
         try:
             closes = _parse_history(
                 http.get_json(
@@ -194,6 +184,23 @@ def refresh_industry_indices(db: Session, max_backfill: int = 10, today: date | 
         db.commit()
         written += bool(closes)
     return written
+
+
+def missing_days(db: Session, today: date | None = None) -> list[date]:
+    """回補範圍內還沒查過的平日（新到舊；休市日查過後會留下 CLOSED 標記）"""
+    today = today or datetime.now(UTC).astimezone(_TAIPEI).date()
+    known = set(
+        db.scalars(
+            select(TwIndustryIndex.date)
+            .where(TwIndustryIndex.date >= today - timedelta(days=BACKFILL_DAYS))
+            .group_by(TwIndustryIndex.date)
+        )
+    )
+    return [
+        d
+        for d in (today - timedelta(days=i) for i in range(1, BACKFILL_DAYS))
+        if d.weekday() < 5 and d not in known
+    ]
 
 
 def index_series(db: Session, name: str, days: int = 90) -> list[tuple[date, float]]:

@@ -23,6 +23,7 @@ dist/
 Thumbs.db
 *.db
 .deploy/
+backups/
 caddy-root.crt
 
 # 高壓測試報告

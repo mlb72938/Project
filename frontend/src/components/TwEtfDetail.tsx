@@ -4,7 +4,7 @@ import { api, type EtfFlows, type EtfHoldings, money, num, pct, signed, tone } f
 import { SkeletonBlock } from "./motion";
 
 const TOOLTIP_STYLE = { background: "var(--panel)", border: "1px solid var(--border)" };
-const SOURCE_LABEL: Record<string, string> = { yuanta: "元大投信", uni: "統一投信", capital: "群益投信", fubon: "富邦投信", kgi: "凱基投信" };
+const SOURCE_LABEL: Record<string, string> = { yuanta: "元大投信", uni: "統一投信", capital: "群益投信", fubon: "富邦投信", kgi: "凱基投信", sinopac: "永豐投信" };
 const STATUS: Record<string, [string, string]> = {
   new: ["新增", "up"],
   removed: ["出清", "down"],

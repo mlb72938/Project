@@ -107,7 +107,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build & start stack
-        run: docker compose --profile monitoring up -d --build --wait --wait-timeout 240
+        run: |
+          mkdir -p backups/metrics
+          BACKUP_UID="$(id -u)" BACKUP_GID="$(id -g)" \
+            docker compose --profile monitoring up -d --build --wait --wait-timeout 240
       - name: Smoke test through Caddy (HTTPS)
         run: ./scripts/smoke.sh https://localhost
       - name: HTTP redirects to HTTPS
@@ -134,6 +137,33 @@ jobs:
             sleep 3
           done
           exit 1
+      - name: Daily backup runs and is scraped
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS -G http://localhost:9090/api/v1/query \
+               --data-urlencode 'query=finapp_backup_last_success_timestamp_seconds{kind="daily"}' \
+               | jq -e '.data.result | length == 1' >/dev/null; then ls -l backups; exit 0; fi
+            sleep 3
+          done
+          docker compose logs backup
+          exit 1
+      - name: Restore drill (backup → change data → restore)
+        run: |
+          B=https://localhost
+          BACKUP_UID="$(id -u)" BACKUP_GID="$(id -g)" \
+            docker compose run --rm --no-deps -T backup sh /backup/backup.sh manual 3
+          FILE="$(find backups -maxdepth 1 -name 'manual-*.dump' | sort | tail -n 1)"
+          # 備份之後才註冊的帳號，還原後應該消失；備份前的 ci-user 要能登入
+          curl -fsSk -X POST $B/api/auth/register -H 'Content-Type: application/json' \
+            -d '{"username":"after-backup","password":"ci-password-123"}' >/dev/null
+          ./scripts/restore.sh "$FILE" --yes
+          login() {
+            curl -sk -o /dev/null -w '%{http_code}' -X POST $B/api/auth/login \
+              -H 'Content-Type: application/json' -d "{\"username\":\"$1\",\"password\":\"ci-password-123\"}"
+          }
+          test "$(login ci-user)" = 200
+          test "$(login after-backup)" = 401
+          echo "restore ok"
       - name: Alert pipeline end-to-end (Alertmanager → backend)
         run: |
           curl -fsS -X POST http://localhost:9093/api/v2/alerts -H 'Content-Type: application/json' -d \

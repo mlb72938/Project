@@ -9,7 +9,17 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.crawler import etf, feeds, holdings, market, sentiment, tw_market, twse
+from app.crawler import (
+    etf,
+    feeds,
+    holdings,
+    market,
+    sentiment,
+    tw_chips,
+    tw_dividends,
+    tw_market,
+    twse,
+)
 from app.models import Asset, CrawlRun, EtfProfile, Holding, NewsArticle, WatchlistItem
 from app.services import prices
 
@@ -79,6 +89,9 @@ def _crawl_queries(db: Session, category: str, queries: list[tuple[str, str, str
             total += save_articles(
                 db, feeds.fetch_feed(feeds.google_news_url(q, lang)), category, tag
             )
+        except feeds.RateLimited as exc:
+            errors.append(f"{tag}: {exc}")
+            break  # 主機已暫停，其餘查詢也不送出
         except Exception as exc:
             errors.append(f"{tag}: {exc}")
     if errors and total == 0:
@@ -109,6 +122,33 @@ def crawl_symbol_news(db: Session, symbol: str, name: str = "") -> CrawlRun:
         return save_articles(db, items, "symbol", sym)
 
     return _run(db, f"symbol_news:{symbol.upper()}", work)
+
+
+SYMBOL_NEWS_HOURS = 6
+SYMBOL_NEWS_PER_ROUND = 10
+
+
+def symbol_news_due(db: Session, assets: list[Asset], now: datetime | None = None) -> list[Asset]:
+    """個股新聞輪流更新：距上次成功超過 SYMBOL_NEWS_HOURS 小時才更新，
+    最久沒更新的優先，每輪最多 SYMBOL_NEWS_PER_ROUND 檔"""
+    now = now or datetime.now(UTC)
+    last = dict(
+        db.execute(
+            select(CrawlRun.job, func.max(CrawlRun.started_at))
+            .where(CrawlRun.job.like("symbol_news:%"), CrawlRun.status == "success")
+            .group_by(CrawlRun.job)
+        ).all()
+    )
+
+    def age(a: Asset) -> float:
+        t = last.get(f"symbol_news:{a.symbol.upper()}")
+        if t is None:
+            return float("inf")
+        t = t if t.tzinfo else t.replace(tzinfo=UTC)
+        return (now - t).total_seconds()
+
+    due_ = [a for a in assets if age(a) >= SYMBOL_NEWS_HOURS * 3600]
+    return sorted(due_, key=age, reverse=True)[:SYMBOL_NEWS_PER_ROUND]
 
 
 def refresh_market_overview(db: Session) -> CrawlRun:
@@ -220,8 +260,25 @@ def refresh_tw_securities(db: Session) -> CrawlRun:
 
 
 def refresh_tw_industry_index(db: Session) -> CrawlRun:
-    """TWSE 產業類股指數：寫入最新一天，並逐步回補約 3 個月的歷史"""
+    """TWSE 產業類股指數：寫入最新一天，並逐步回補約 2 年的歷史（每輪 25 天）"""
     return _run(db, "tw_industry_index", lambda: tw_market.refresh_industry_indices(db, 25))
+
+
+def refresh_tw_chips(db: Session) -> CrawlRun:
+    """台股三大法人買賣超與融資融券（上市回補約 3 個月）"""
+    return _run(db, "tw_chips", lambda: tw_chips.refresh(db))
+
+
+def refresh_tw_dividends(db: Session) -> CrawlRun:
+    """台股除權息預告（含 ETF 收益分配）"""
+    return _run(db, "tw_dividends", lambda: tw_dividends.refresh(db))
+
+
+def refresh_rating_calibration(db: Session) -> CrawlRun:
+    """評分回測：各面向分數對未來報酬的預測力（每週一次，只讀快取的行情）"""
+    from app.services import calibration
+
+    return _run(db, "rating_calibration", lambda: calibration.refresh(db))
 
 
 def tw_etf_codes(db: Session) -> list[str]:
@@ -238,8 +295,12 @@ def tw_etf_codes(db: Session) -> list[str]:
 
 
 def refresh_etf_holdings(db: Session) -> CrawlRun:
-    """台股 ETF 持股張數（向各投信抓取全基金持股）"""
-    return _run(db, "etf_holdings", lambda: holdings.refresh(db, tw_etf_codes(db)[:40]))
+    """台股 ETF 持股張數（向各投信抓取全基金持股）：觀察清單與持倉中的 ETF，
+    加上所有投信支援的主動式 ETF（「主動式 ETF 經理人動向」需要每天的持股變化）"""
+    from app.services.holdings import active_etf_codes
+
+    codes = list(dict.fromkeys([*tw_etf_codes(db)[:40], *active_etf_codes(db)[:40]]))
+    return _run(db, "etf_holdings", lambda: holdings.refresh(db, codes))
 
 
 def run_all(db: Session) -> list[CrawlRun]:
@@ -248,19 +309,28 @@ def run_all(db: Session) -> list[CrawlRun]:
         runs.append(refresh_tw_securities(db))
     if tw_etf_info_due(db):
         runs.append(refresh_tw_etf_info(db))
-    if due(db, "tw_industry_index", 6):
+    # 歷史還沒補齊時每輪都跑（每輪補 25 天），補齊後每 6 小時與收盤後更新
+    backfilling = get_settings().market_data_provider != "demo" and tw_market.missing_days(db)
+    if due(db, "tw_industry_index", 6) or backfilling:
         runs.append(refresh_tw_industry_index(db))
-    runs += [
-        refresh_market_overview(db),
-        crawl_market_news(db),
-        crawl_industry_news(db),
-        refresh_etf_profiles(db),
-    ]
+    # 籌碼在產業指數之後：上市回補以產業指數的日期為交易日曆
+    if due(db, "tw_chips", 6) or tw_chips.pending(db):
+        runs.append(refresh_tw_chips(db))
+    if due(db, "tw_dividends", 12):
+        runs.append(refresh_tw_dividends(db))
+    runs += [refresh_market_overview(db), crawl_market_news(db)]
+    if due(db, "industry_news", 2):  # 產業新聞變化較慢，每 2 小時一次（減少 Google News 429）
+        runs.append(crawl_industry_news(db))
+    runs.append(refresh_etf_profiles(db))
     if due(db, "etf_holdings", 12):
         runs.append(refresh_etf_holdings(db))
-    for asset in watched_assets(db)[:30]:
-        clean_name = asset.name.replace("(Demo)", "").strip()
-        runs.append(crawl_symbol_news(db, asset.symbol, clean_name))
+    if due(db, "rating_calibration", 24 * 7):
+        runs.append(refresh_rating_calibration(db))
+    # Google News 暫停中（429）就整批略過，不產生一串失敗紀錄
+    if not feeds.cooldown_remaining("news.google.com"):
+        for asset in symbol_news_due(db, watched_assets(db)):
+            clean_name = asset.name.replace("(Demo)", "").strip()
+            runs.append(crawl_symbol_news(db, asset.symbol, clean_name))
     purged = purge_old_news(db)
     logger.info(
         "爬蟲完成：%s；清除舊新聞 %d 筆",

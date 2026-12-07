@@ -12,6 +12,17 @@ from app.database import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _no_news_throttle(monkeypatch):
+    """測試不等待新聞來源的請求間隔，也不沿用其他測試留下的 429 暫停狀態"""
+    from app.crawler import feeds
+
+    monkeypatch.setattr(feeds, "NEWS_INTERVAL", 0.0)
+    feeds._cooldown.clear()
+    yield
+    feeds._cooldown.clear()
+
+
 @pytest.fixture()
 def anon():
     """未登入的 client（每個測試都重建資料表）"""

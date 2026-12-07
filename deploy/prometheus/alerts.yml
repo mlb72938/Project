@@ -74,6 +74,24 @@ groups:
           summary: "{{ $labels.dataset }} 資料驗證失敗 {{ $value }} 次（近 24 小時）"
           description: "爬到的資料未通過驗證，已保留舊資料。到「系統狀態」頁查看原因，常見是來源網站改版。"
 
+  - name: backup
+    rules:
+      - alert: BackupStale
+        expr: time() - finapp_backup_last_success_timestamp_seconds{kind="daily"} > 26 * 3600
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "資料庫超過 26 小時沒有成功備份"
+          description: "最新的每日備份已經 {{ $value | humanizeDuration }}。檢查 docker compose logs backup 與磁碟空間。"
+
+      - alert: BackupMissing
+        expr: absent(finapp_backup_last_success_timestamp_seconds{kind="daily"})
+        for: 2h
+        labels: { severity: warning }
+        annotations:
+          summary: "找不到資料庫備份指標"
+          description: "backup 服務可能沒有啟動，或備份目錄沒有掛載到 node-exporter（backups/metrics）。"
+
   - name: host
     rules:
       - alert: HostHighCpu

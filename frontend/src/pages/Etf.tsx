@@ -6,6 +6,7 @@ import { api, type EtfCompare, type EtfHolder, type Period, money, num, pct, sig
 import { GrowBar, SkeletonBlock } from "../components/motion";
 import PeriodPicker from "../components/PeriodPicker";
 import TwEtfDetail from "../components/TwEtfDetail";
+import { ActiveEtfMoves } from "../components/TwMarket";
 
 const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
 const QUICK = ["0050.TW", "006208.TW", "00878.TW", "0056.TW", "00679B.TWO", "SPY", "VOO", "QQQ", "VTI", "SCHD"];
@@ -368,6 +369,8 @@ export default function Etf() {
           )}
         </div>
       )}
+
+      <ActiveEtfMoves />
 
       <h2>哪些 ETF 持有這檔股票？</h2>
       <div className="toolbar">

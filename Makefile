@@ -6,7 +6,7 @@ VERSION      := $(shell cat version.txt 2>/dev/null || echo dev)
 GIT_SHA      := $(shell git rev-parse --short HEAD 2>/dev/null || echo local)
 
 .PHONY: help up up-core stop logs crawler-logs ps status pull deploy rollback smoke trust-ca \
-        setup-vm install-runner db backend-dev frontend-dev crawler-dev migrate migration \
+        backup restore setup-vm install-runner db backend-dev frontend-dev crawler-dev migrate migration \
         reset-db test test-live loadtest lint check-infra version
 
 help:          ## 列出所有指令
@@ -14,6 +14,7 @@ help:          ## 列出所有指令
 
 # ---------------------------------------------------------------- 正式環境
 up:            ## 在本機建置並啟動全部服務（含 HTTPS 與監控）
+	@mkdir -p backups/metrics
 	APP_VERSION=$(VERSION)+$(GIT_SHA) GIT_SHA=$(GIT_SHA) $(COMPOSE) up -d --build --wait
 	@./scripts/smoke.sh || true
 up-core:       ## 只啟動應用（不含監控，較省記憶體）
@@ -35,6 +36,11 @@ rollback:      ## 回到上一個成功部署的版本
 	./scripts/deploy.sh $$(cat .deploy/previous)
 smoke:         ## 經 HTTPS 做冒煙測試
 	./scripts/smoke.sh
+backup:        ## 立即備份資料庫到 backups/（manual-*.dump，保留 10 份）
+	@mkdir -p backups/metrics
+	BACKUP_UID=$$(id -u) BACKUP_GID=$$(id -g) docker compose run --rm --no-deps -T backup sh /backup/backup.sh manual 10
+restore:       ## 從備份還原（會覆蓋目前資料，先自動備份一次）：make restore FILE=backups/daily-xxx.dump
+	./scripts/restore.sh $(FILE)
 trust-ca:      ## 匯出 Caddy 內建 CA 根憑證（給瀏覽器信任）
 	./scripts/trust-ca.sh
 setup-vm:      ## VM 初次設定：Docker、防火牆、/opt/finanalyzer 與 .env

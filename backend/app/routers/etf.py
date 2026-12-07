@@ -13,6 +13,7 @@ from app.crawler import twse
 from app.database import get_db
 from app.models import EtfHoldingSnapshot, EtfProfile, Holding, TwEtfFlow, TwEtfInfo, User
 from app.schemas import (
+    ActiveMovesOut,
     EtfCompareIn,
     EtfCompareOut,
     EtfFlowPoint,
@@ -25,7 +26,7 @@ from app.schemas import (
     TwEtfOut,
 )
 from app.security import get_current_user
-from app.services import analytics, prices
+from app.services import analytics, fx, prices
 from app.services import holdings as holdings_svc
 from app.services.market_data import MarketDataError
 
@@ -176,6 +177,16 @@ def holders(stock: str, _: User = Depends(get_current_user), db: Session = Depen
             if h["symbol"].upper() == stock:
                 out.append(EtfHolderOut(etf=p.symbol, name=p.name, weight=h["weight"]))
     return sorted(out, key=lambda x: (-(x.shares or 0), -(x.weight or 0)))
+
+
+@router.get("/active-moves", response_model=ActiveMovesOut)
+def active_moves(
+    limit: int = Query(20, ge=1, le=100),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """主動式 ETF 經理人動向：多檔主動式 ETF 同時加碼或減碼的股票（依最新一期持股變化）"""
+    return ActiveMovesOut(**holdings_svc.active_moves(db, limit))
 
 
 @router.get("/flows/top", response_model=list[EtfFlowRank])
@@ -408,6 +419,7 @@ def lookthrough(user: User = Depends(get_current_user), db: Session = Depends(ge
     ).all()
     exposure: dict[str, dict] = {}
     total, etf_value = 0.0, 0.0
+    conv = fx.Converter(db, user.base_currency)
 
     def add(sym, name, value, via):
         e = exposure.setdefault(sym, {"symbol": sym, "name": name, "value": 0.0, "via": {}})
@@ -416,9 +428,10 @@ def lookthrough(user: User = Depends(get_current_user), db: Session = Depends(ge
 
     for h in holdings:
         last = prices.last_change(db, h.asset)[0]
-        if last is None:
+        rate = conv.rate(h.asset.currency)
+        if last is None or rate is None:
             continue
-        value = h.quantity * last
+        value = h.quantity * last * rate  # 以基準幣別計算
         total += value
         p = None if _known_non_fund(h.asset) else etf_svc.get_profile(db, h.asset.symbol)
         v = _view(db, p) if p is not None else None
@@ -438,6 +451,7 @@ def lookthrough(user: User = Depends(get_current_user), db: Session = Depends(ge
         r["weight"] = r["value"] / total if total else 0
     overlaps = [r for r in rows if len(r["via"]) > 1 and not r["symbol"].startswith("其他")]
     return LookthroughOut(
+        base_currency=conv.base,
         total_value=total,
         etf_value=etf_value,
         exposures=rows,

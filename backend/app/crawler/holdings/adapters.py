@@ -7,8 +7,12 @@
 | 群益 | capitalfund.com.tw /CFWeb/api/etf/buyback（JSON） | 全基金股數、流通單位數 |
 | 富邦 | websys.fsit.com.tw Assets.aspx（HTML 表格） | 全基金股數 |
 | 凱基 | kgifund.com.tw 基金頁（HTML 表格） | 全基金股數、流通單位數 |
+| 永豐 | sitc.sinopac.com 現金申購買回清單（HTML 表格，POST fundId） | 全基金股數、流通單位數 |
 
-尚未支援：國泰（官方 API 對自動化存取回應 403，不以偽裝瀏覽器規避）、中信、永豐等。
+尚未支援（不以偽裝瀏覽器或繞過防護的方式抓取）：
+- 國泰：官方 API 對自動化存取回應 403。
+- 中信：網站有 Imperva（Incapsula）機器人防護。
+- 證交所「ETF 申贖資訊及即時淨值揭露專區」只有單位數與淨值，沒有持股；ETF e添富也沒有持股。
 這些 ETF 仍使用 Yahoo 的前十大持股比例。
 """
 
@@ -22,6 +26,7 @@ from app.crawler.holdings.base import (
     Adapter,
     Line,
     Snapshot,
+    all_tables,
     next_weekday,
     table_after_heading,
     to_int,
@@ -257,13 +262,51 @@ class Kgi(Adapter):
         )
 
 
-ADAPTERS: list[Adapter] = [Yuanta(), UniPresident(), Capital(), Fubon(), Kgi()]
+class Sinopac(Adapter):
+    """現金申購買回清單頁：POST fundId 取得前一個交易日的全基金持股（股數）與流通單位數。
+
+    頁面同時有電腦版（一列一檔）與手機版（一檔一個表格）兩種表格，只解析電腦版。
+    基金代號不存在時網站會回傳清單第一檔，因此要核對頁面上的證券代碼。
+    """
+
+    key, issuer = "sinopac", "永豐"
+    URL = "https://sitc.sinopac.com/SinopacEtfs/Etfs/Pcf"
+    HEADER = ["證券代碼", "證券名稱", "股數"]
+
+    def fetch(self, code: str, today: date) -> Snapshot | None:
+        with http.client() as c:
+            page = http.request(
+                c, "POST", self.URL, data={"fundId": code, "hDate": today.isoformat()}
+            ).text
+        return self.parse(code, page)
+
+    def parse(self, code: str, page: str) -> Snapshot | None:
+        text = html.unescape(page)
+        shown = re.search(r"證[劵券]代碼[：:]\s*([0-9A-Z]+)", text)
+        m = re.search(r"資料日期[：:]\s*(\d{4}/\d{1,2}/\d{1,2})", text)
+        as_of = ymd(m.group(1)) if m else None
+        if as_of is None or shown is None or shown.group(1) != code:
+            return None
+        units = None
+        lines: list[Line] = []
+        for table in all_tables(page):
+            for row in table:
+                if len(row) >= 2 and row[0] == "基金在外流通單位數" and units is None:
+                    units = to_int(row[1])
+            if table and table[0][:3] == self.HEADER and not lines:
+                for row in table[1:]:
+                    n = to_int(row[2]) if len(row) >= 3 else None
+                    if row and row[0] and n is not None:
+                        lines.append(Line(row[0], row[1], n))
+        return Snapshot(code, as_of, lines, "fund", float(units) if units else None, self.key)
+
+
+ADAPTERS: list[Adapter] = [Yuanta(), UniPresident(), Capital(), Fubon(), Kgi(), Sinopac()]
 
 # 已知無法自動抓取的投信（畫面上說明原因）
 UNSUPPORTED = {
     "國泰": "國泰投信網站拒絕自動化存取",
-    "中信": "中信投信尚未支援",
-    "永豐": "永豐投信尚未支援",
+    "中信": "中信投信網站有機器人防護，不自動抓取",
 }
 
 

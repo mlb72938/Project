@@ -128,3 +128,10 @@ def table_after_heading(html_text: str, heading: str) -> list[list[str]] | None:
         elif kind == "table" and found:
             return value  # type: ignore[return-value]
     return None
+
+
+def all_tables(html_text: str) -> list[list[list[str]]]:
+    """頁面上所有表格（依出現順序）"""
+    p = _Collector()
+    p.feed(html_text)
+    return [v for k, v in p.events if k == "table"]  # type: ignore[misc]

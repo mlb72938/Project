@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, type CrawlRun, type EtfFlowRank, type MarketIndicator, type MarketOverview, type News, money, num, pct, signed, tone } from "../api";
+import { api, type CrawlRun, type DividendEvent, type EtfFlowRank, type MarketIndicator, type MarketOverview, type News, money, num, pct, signed, tone } from "../api";
 import NewsList from "../components/NewsList";
 import { SkeletonBlock } from "../components/motion";
 import Sparkline from "../components/Sparkline";
+import { ChipRanking, DividendTable } from "../components/TwMarket";
 
 const CATEGORY_LABEL: Record<string, string> = {
   index: "主要指數",
@@ -67,6 +68,7 @@ export default function Market() {
   const [runs, setRuns] = useState<CrawlRun[]>([]);
   const [creates, setCreates] = useState<EtfFlowRank[]>([]);
   const [redeems, setRedeems] = useState<EtfFlowRank[]>([]);
+  const [dividends, setDividends] = useState<DividendEvent[]>([]);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
 
@@ -76,6 +78,7 @@ export default function Market() {
     api.crawlRuns().then(setRuns).catch(() => {});
     api.etfFlowsTop("create").then(setCreates).catch(() => {});
     api.etfFlowsTop("redeem").then(setRedeems).catch(() => {});
+    api.marketDividends(14).then(setDividends).catch(() => {});
   };
   useEffect(loadOverview, []);
 
@@ -166,6 +169,16 @@ export default function Market() {
             <FlowTable title="淨買回" rows={redeems} />
           </div>
           <p className="muted small-text">依已發行單位數的當日增減換算（1 張 = 1,000 單位），金額 ≈ 張數 × 淨值。資料來源：證交所 MIS。</p>
+        </>
+      )}
+
+      <ChipRanking />
+
+      {dividends.length > 0 && (
+        <>
+          <h2>近兩週除權息</h2>
+          <DividendTable events={dividends} />
+          <p className="muted small-text">來源：證交所、櫃買中心除權息預告表（含 ETF 收益分配）；現金股利公告前顯示「未公告」。</p>
         </>
       )}
 

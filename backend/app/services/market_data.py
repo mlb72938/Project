@@ -38,6 +38,34 @@ class FetchResult:
     exchange: str = ""
 
 
+# 模擬資料的匯率水準（每 1 美元），讓 demo 模式的幣別換算接近真實
+DEMO_PER_USD = {
+    "USD": 1.0,
+    "TWD": 32.0,
+    "JPY": 150.0,
+    "EUR": 0.92,
+    "HKD": 7.8,
+    "GBP": 0.79,
+    "CNY": 7.2,
+    "KRW": 1380.0,
+    "AUD": 1.52,
+    "CAD": 1.37,
+    "CHF": 0.88,
+    "SGD": 1.34,
+}
+
+
+def _demo_fx(symbol: str) -> tuple[float, str] | None:
+    """USDTWD=X → (32.0, "TWD")；不認得的貨幣對回傳 None"""
+    s = symbol.upper()
+    if not s.endswith("=X") or len(s) != 8:
+        return None
+    a, b = s[:3], s[3:6]
+    if a in DEMO_PER_USD and b in DEMO_PER_USD:
+        return DEMO_PER_USD[b] / DEMO_PER_USD[a], b
+    return None
+
+
 def _demo_history(symbol: str, period: str) -> FetchResult:
     """以 symbol 為種子產生幾何布朗運動價格，結果可重現。"""
     days = PERIOD_DAYS.get(period, 252)
@@ -46,6 +74,9 @@ def _demo_history(symbol: str, period: str) -> FetchResult:
     mu = rng.uniform(-0.05, 0.25) / 252
     sigma = rng.uniform(0.15, 0.6) / np.sqrt(252)
     start = rng.uniform(20, 500)
+    fx = _demo_fx(symbol)
+    if fx is not None:  # 匯率：從真實水準附近開始，波動小、沒有趨勢
+        start, mu, sigma = fx[0], 0.0, 0.05 / np.sqrt(252)
     rets = rng.normal(mu, sigma, days)
     close = start * np.exp(np.cumsum(rets))
     dates = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=days)
@@ -62,7 +93,8 @@ def _demo_history(symbol: str, period: str) -> FetchResult:
         index=dates.date,
     )
     tw = symbol.upper().endswith((".TW", ".TWO"))
-    return FetchResult(frame, f"{symbol.upper()} (Demo)", "TWD" if tw else "USD", "demo")
+    currency = fx[1] if fx else ("TWD" if tw else "USD")
+    return FetchResult(frame, f"{symbol.upper()} (Demo)", currency, "demo")
 
 
 def _yfinance_history(symbol: str, period: str) -> FetchResult:

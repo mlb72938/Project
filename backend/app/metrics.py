@@ -29,7 +29,15 @@ BUILD_INFO = Gauge("finapp_build_info", "版本資訊", ["version", "git_sha"])
 
 # 每 30 分鐘執行的爬蟲工作（適用 CrawlerStale 告警）與收盤後才更新的台股工作
 FREQUENT_JOBS = ("market_overview", "market_news", "industry_news")
-DAILY_JOBS = ("tw_securities", "tw_etf_info", "tw_industry_index", "etf_holdings")
+DAILY_JOBS = (
+    "tw_securities",
+    "tw_etf_info",
+    "tw_industry_index",
+    "etf_holdings",
+    "tw_chips",
+    "tw_dividends",
+    "rating_calibration",
+)
 
 
 def _route_template(app, scope: Scope) -> str:

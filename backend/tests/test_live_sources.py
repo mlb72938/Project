@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 from app.config import get_settings
-from app.crawler import holdings, http, tw_market, twse, validate
+from app.crawler import holdings, http, tw_chips, tw_dividends, tw_market, twse, validate
 from app.crawler.holdings import adapters
 from app.database import SessionLocal
 from app.models import Asset, DataQualityIssue, TwEtfInfo
@@ -30,6 +30,7 @@ ISSUERS = [
     ("00982A", adapters.Capital),
     ("006208", adapters.Fubon),
     ("009816", adapters.Kgi),
+    ("00888", adapters.Sinopac),
 ]
 
 
@@ -67,6 +68,27 @@ def test_securities_names_and_industries(securities):
     assert securities["00980B"]["market"] == "TPEx"
     assert len(securities["00980B"]["name"]) <= 12  # 交易簡稱，不是法定全名
     assert "&amp;" not in securities["00646"]["name"]
+
+
+def test_chips_sources(real_mode):
+    """三大法人與融資融券：上市（指定最近的交易日）與上櫃（最新一天）格式沒有改變"""
+    day, _ = tw_market._parse_latest(http.get_json(tw_market.URL_INDEX_LATEST))
+    params = {"date": day.strftime("%Y%m%d"), "response": "json"}
+    d, inst = tw_chips.parse_t86(
+        http.get_json(tw_chips.URL_T86, interval=3, params=params | {"selectType": "ALLBUT0999"})
+    )
+    assert d == day and len(inst) > tw_chips.MIN_TWSE_ROWS and inst["2330"]["total_net"] is not None
+    d, tpex = tw_chips.parse_tpex_inst(http.get_json(tw_chips.URL_TPEX_INST))
+    assert d and (TODAY - d).days <= 7 and len(tpex) > 300
+    d, margin = tw_chips.parse_tpex_margin(http.get_json(tw_chips.URL_TPEX_MARGIN))
+    assert len(margin) > 300 and any(r["margin_balance"] for r in margin.values())
+
+
+def test_dividend_sources(real_mode):
+    twse_rows = tw_dividends.parse_twse(http.get_json(tw_dividends.URL_TWSE))
+    tpex_rows = tw_dividends.parse_tpex(http.get_json(tw_dividends.URL_TPEX))
+    assert twse_rows and tpex_rows  # 預告表幾乎每天都有資料
+    assert all(r["kind"] in ("息", "權", "權息") for r in twse_rows + tpex_rows)
 
 
 def test_industry_index_latest(real_mode):
