@@ -120,7 +120,7 @@ export default function Market() {
         <ul className="signals stagger">{ov.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
       )}
       {ov && ov.indicators.length === 0 && (
-        <p className="muted">爬蟲尚未執行過。按「立即更新」，或等待 crawler 服務自動排程。</p>
+        <p className="muted">還沒有市場資料。按「立即更新」，或等待系統每 30 分鐘自動更新。</p>
       )}
 
       <div className="grid2 stagger">
@@ -195,7 +195,10 @@ export default function Market() {
         </select>
         <input className="small" placeholder="搜尋標題" onKeyDown={(e) => e.key === "Enter" && setQ((e.target as HTMLInputElement).value.trim())} />
         {ov?.news_sentiment != null && (
-          <span className="muted">整體新聞情緒：<b className={tone(ov.news_sentiment)}>{ov.news_sentiment.toFixed(2)}</b></span>
+          <span className="muted" title="近期新聞標題的情緒平均，−1 偏空到 +1 偏多；以關鍵字規則估計，僅供參考">
+            整體新聞情緒：<b className={tone(ov.news_sentiment)}>{ov.news_sentiment >= 0 ? "+" : ""}{ov.news_sentiment.toFixed(2)}</b>
+            {" "}（{ov.news_sentiment > 0.1 ? "偏多" : ov.news_sentiment < -0.1 ? "偏空" : "中性"}）
+          </span>
         )}
       </div>
       <NewsList items={news} />

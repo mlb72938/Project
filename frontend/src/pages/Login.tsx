@@ -46,6 +46,7 @@ export default function Login() {
           帳號
           <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required
             minLength={3} maxLength={50} pattern="[A-Za-z0-9_.\-]+" title="英數字、底線、點或減號" />
+          {mode === "register" && <small className="muted">3～50 個字元，可用英數字、底線、點或減號</small>}
         </label>
         {mode === "register" && (
           <label>
@@ -58,6 +59,7 @@ export default function Login() {
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required
             minLength={mode === "register" ? 8 : 1} maxLength={72}
             autoComplete={mode === "login" ? "current-password" : "new-password"} />
+          {mode === "register" && <small className="muted">至少 8 個字元</small>}
         </label>
         {mode === "register" && (
           <label>
@@ -68,7 +70,7 @@ export default function Login() {
         )}
         {error && <p className="error">{error}</p>}
         <button disabled={busy}>{busy ? "處理中…" : mode === "login" ? "登入" : "建立帳號"}</button>
-        <p className="muted small-text">所有操作紀錄會保存在資料庫中，可於「活動紀錄」查看。</p>
+        <p className="muted small-text">登入後的每一次操作都會記錄下來，可在「活動紀錄」查看。</p>
       </form>
     </div>
   );

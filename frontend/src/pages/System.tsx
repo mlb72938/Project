@@ -21,7 +21,44 @@ const DATASET_LABEL: Record<string, string> = {
   etf_holdings: "ETF 持股張數",
   rating: "綜合評價",
   tw_chips: "三大法人與融資融券",
+  live: "來源契約測試",
 };
+const RUN_STATUS: Record<string, [string, string]> = {
+  success: ["成功", "good"],
+  failed: ["失敗", "bad"],
+  running: ["執行中", "idle"],
+};
+const SEVERITY_LABEL: Record<string, string> = { critical: "嚴重", warning: "警告", info: "資訊" };
+// 資料驗證規則（backend/app/crawler/validate.py）
+const RULE_LABEL: Record<string, string> = {
+  empty: "持股是空的",
+  duplicate_code: "代號重複",
+  negative_shares: "股數為負",
+  count_drop: "持股家數驟減",
+  coverage_high: "持股市值高於規模",
+  coverage_low: "持股市值遠低於規模",
+  coverage_partial: "持股只占部分規模",
+  stale: "資料過舊",
+  fetch_failed: "抓取失敗",
+  units_invalid: "單位數不合理",
+  units_change_not_lot: "申贖不是整張",
+  units_change_mismatch: "申贖與單位數差額不符",
+  premium_extreme: "折溢價過大",
+  name_missing: "沒有名稱",
+  name_not_clean: "名稱未清理",
+  name_too_long: "名稱過長",
+  rows_low: "資料筆數過少",
+  score_range: "分數超出範圍",
+  factor_range: "面向分數超出範圍",
+  weights_sum: "權重合計不為 1",
+};
+
+/** symbol_news:2330.TW → 個股新聞（2330.TW） */
+function jobLabel(job: string) {
+  const [base, arg] = job.split(":");
+  if (base === "symbol_news") return `個股新聞（${arg}）`;
+  return JOB_LABEL[job] ?? job;
+}
 
 function ago(iso: string | null) {
   if (!iso) return "—";
@@ -79,7 +116,7 @@ export default function System() {
             <div className="card"><div className="card-label">前端版本</div><div className="card-value small mono">{APP_VERSION}</div><small className={mismatch ? "up" : "muted"}>{mismatch ? "與後端不同，請重新整理" : APP_SHA}</small></div>
             <div className="card"><div className="card-label">已運行</div><div className="card-value small">{uptime(st.uptime_seconds)}</div></div>
             <div className="card"><div className="card-label">資料庫延遲</div><div className="card-value small">{st.db_latency_ms.toFixed(1)} ms</div></div>
-            <div className="card"><div className="card-label">行情來源</div><div className="card-value small">{st.market_data_provider}</div></div>
+            <div className="card"><div className="card-label">行情來源</div><div className="card-value small">{st.market_data_provider === "demo" ? "模擬資料" : st.market_data_provider === "yfinance" ? "Yahoo Finance" : st.market_data_provider}</div></div>
             <div className="card"><div className="card-label">告警通知管道</div><div className="card-value small">{st.notifications.length ? st.notifications.join("、") : "僅站內"}</div></div>
           </div>
 
@@ -93,7 +130,7 @@ export default function System() {
                     <div>
                       <b>{a.summary || a.name}</b>
                       <div className="muted small-text">{a.description}</div>
-                      <div className="muted small-text">{a.name} · {a.severity} · 開始於 {ago(a.starts_at)}</div>
+                      <div className="muted small-text">{a.name} · {SEVERITY_LABEL[a.severity] ?? a.severity} · {ago(a.starts_at)}開始</div>
                     </div>
                   </div>
                 ))}
@@ -108,10 +145,10 @@ export default function System() {
               <tbody className="stagger-rows">
                 {st.crawl_jobs.map((j) => (
                   <tr key={j.job}>
-                    <td>{JOB_LABEL[j.job] ?? j.job}</td>
+                    <td>{jobLabel(j.job)}</td>
                     <td>
-                      <span className={`status-pill ${j.last_status === "success" ? "good" : j.last_status === "failed" ? "bad" : "idle"}`}>
-                        {j.last_status === "success" ? "成功" : j.last_status === "failed" ? "失敗" : j.last_status ?? "未執行"}
+                      <span className={`status-pill ${RUN_STATUS[j.last_status ?? ""]?.[1] ?? "idle"}`}>
+                        {RUN_STATUS[j.last_status ?? ""]?.[0] ?? "尚未執行"}
                       </span>
                     </td>
                     <td>{ago(j.last_run)}</td>
@@ -136,7 +173,7 @@ export default function System() {
                       <td>{new Date(q.created_at).toLocaleString()}</td>
                       <td>{DATASET_LABEL[q.dataset] ?? q.dataset}</td>
                       <td className="mono">{q.subject}</td>
-                      <td className="mono">{q.rule}</td>
+                      <td title={q.rule}>{RULE_LABEL[q.rule] ?? q.rule}</td>
                       <td><span className={`sev ${q.severity === "error" ? "critical" : "warning"}`}>{q.severity === "error" ? "錯誤（未寫入）" : "警告"}</span></td>
                       <td className="muted small-text">{q.message}</td>
                     </tr>
@@ -149,24 +186,24 @@ export default function System() {
           <h2>近 7 天告警紀錄</h2>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>時間</th><th>告警</th><th>嚴重度</th><th>狀態</th><th>說明</th></tr></thead>
+              <thead><tr><th>時間</th><th>告警</th><th>嚴重度</th><th>狀態</th><th>規則</th></tr></thead>
               <tbody>
                 {alerts.length === 0 && <tr><td colSpan={5} className="muted">近 7 天沒有告警。</td></tr>}
                 {alerts.map((a) => (
                   <tr key={a.id}>
                     <td>{new Date(a.received_at).toLocaleString()}</td>
-                    <td>{a.name}</td>
-                    <td><span className={`sev ${a.severity}`}>{a.severity}</span></td>
-                    <td>{a.status === "firing" ? "觸發" : "已恢復"}</td>
-                    <td className="muted small-text">{a.summary}</td>
+                    <td>{a.summary || a.name}</td>
+                    <td><span className={`sev ${a.severity}`}>{SEVERITY_LABEL[a.severity] ?? a.severity}</span></td>
+                    <td>{a.status === "firing" ? "觸發中" : "已恢復"}</td>
+                    <td className="muted small-text mono">{a.name}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <p className="muted small-text">
-            告警由 Prometheus 規則判斷（後端無回應、5xx 比例過高、延遲過高、爬蟲停擺、主機資源不足等），經 Alertmanager 送到本系統；
-            在 .env 設定 Discord 或 Telegram 後也會同步推播。
+            告警由 Prometheus 依規則判斷（服務無回應、錯誤率或延遲過高、爬蟲停擺、資料驗證失敗、備份過期、主機資源不足等），
+            經 Alertmanager 送到本系統；在 .env 設定 Discord 或 Telegram 後也會同步推播。
           </p>
         </>
       )}

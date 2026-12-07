@@ -116,9 +116,16 @@ def ic_stats(df: pd.DataFrame, col: str, h: int) -> dict:
     if df.empty or col not in df or f not in df:
         return {"ic": None, "t_stat": None, "weeks": 0, "samples": 0, "pooled": None}
     d = df.dropna(subset=[col, f])
+    if d.empty:
+        return {"ic": None, "t_stat": None, "weeks": 0, "samples": 0, "pooled": None}
+    # 依「日曆週」分組：各商品的取樣日落在一週的不同天（交易日數不同、台美假日不同），
+    # 以日期分組會把同一週拆成好幾組，週數被高估（曾顯示 283 週，實際只有 104 週）
+    week = pd.to_datetime(d["date"]).dt.isocalendar()
+    d = d.assign(_week=week["year"].astype(str) + "-" + week["week"].astype(str).str.zfill(2))
+    d = d.drop_duplicates(subset=["_week", "symbol"], keep="last")
     per_week = [
         g[col].rank().corr(g[f].rank())
-        for _, g in d.groupby("date")
+        for _, g in d.groupby("_week")
         if len(g) >= MIN_PER_WEEK and g[col].nunique() > 1
     ]
     per_week = [x for x in per_week if not math.isnan(x)]

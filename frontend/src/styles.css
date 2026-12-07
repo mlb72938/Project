@@ -91,7 +91,9 @@ table.corr td { text-align: center; }
 .info { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); padding: .5rem .75rem; border-radius: 6px; }
 
 /* ---- 活動紀錄 ---- */
-.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: normal; word-break: break-all; max-width: 420px; }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+/* 長字串（活動紀錄的路徑與輸入內容）才允許任意斷行；代號等短字串不可斷開 */
+.wrap-all { white-space: normal; word-break: break-all; max-width: 420px; }
 .method { font-size: 11px; font-weight: 600; padding: .1rem .4rem; border-radius: 4px; background: var(--grid); }
 .m-post { color: var(--c4); } .m-delete { color: var(--up); } .m-patch { color: var(--c2); } .m-get { color: var(--c1); }
 h2 small { font-weight: 400; font-size: 12px; }
@@ -180,6 +182,8 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); 
 /* 滑動指示條分頁 */
 .tabs { position: relative; display: flex; gap: .25rem; border-bottom: 1px solid var(--border); margin-top: 1.5rem; overflow-x: auto; }
 .tabs button { background: transparent; color: var(--muted); border: 0; border-radius: 0; padding: .6rem 1rem; white-space: nowrap; }
+/* 手機上縮小間距，讓個股頁的 5 個分頁不必左右捲動就看得到 */
+@media (max-width: 600px) { .tabs { gap: 0; } .tabs button { padding: .6rem .45rem; font-size: 14px; } }
 .tabs button.active { color: var(--text); font-weight: 600; }
 .tabs button:hover { color: var(--text); }
 .tabs-bar { position: absolute; bottom: -1px; left: 0; height: 2px; background: var(--accent); border-radius: 2px; transition: transform var(--dur) var(--ease-out), width var(--dur) var(--ease-out); }
@@ -228,7 +232,10 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); 
 .controls-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1.5rem; }
 .label { font-size: 12px; color: var(--muted); margin-bottom: .35rem; }
 .slider input { width: 200px; accent-color: var(--accent); padding: 0; border: 0; }
-.strategy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .75rem; }
+/* 6 種策略：寬螢幕 3 × 2、窄螢幕 2 欄或 1 欄，不會剩一張落單 */
+.strategy-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .75rem; }
+@media (max-width: 900px) { .strategy-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 520px) { .strategy-grid { grid-template-columns: 1fr; } }
 .strategy-card {
   display: flex; flex-direction: column; gap: .35rem; text-align: left; background: var(--panel); color: var(--text);
   border: 1px solid var(--border); border-top: 4px solid; border-radius: 8px; padding: .8rem 1rem;
@@ -306,3 +313,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); 
 .tag-cell { white-space: normal; min-width: 14rem; }
 .calibration { padding: .7rem 1rem; border-radius: var(--radius); border: 1px solid var(--border); border-left: 4px solid var(--c2); background: var(--panel); margin: .75rem 0; }
 .calibration.ok { border-left-color: var(--c1); }
+
+/* 技術指標小圖的標題：說明固定一行（過長以 … 省略，滑鼠移上可看完整說明） */
+.panel-title { display: flex; flex-direction: column; gap: .1rem; }
+.panel-title small { font-size: 12px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

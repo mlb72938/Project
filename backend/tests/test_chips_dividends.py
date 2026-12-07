@@ -1,7 +1,7 @@
 """台股籌碼（三大法人、融資融券）、除權息預告、主動式 ETF 動向與評分回測校準。"""
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -317,7 +317,8 @@ def test_ic_stats_detects_predictive_factor():
             rows.append(
                 {
                     "symbol": f"S{s}",
-                    "date": w,
+                    # 各商品的取樣日落在同一週的不同天（週一到週五輪替），仍算同一週
+                    "date": date(2025, 1, 6) + timedelta(weeks=w, days=s % 5),
                     "trend": good,
                     "momentum": rng.normal(),  # 與報酬無關
                     "fwd_21": good * 0.05 + rng.normal(0, 0.03),
@@ -327,6 +328,7 @@ def test_ic_stats_detects_predictive_factor():
     df = pd.DataFrame(rows)
     good = calibration.ic_stats(df, "trend", 21)
     noise = calibration.ic_stats(df, "momentum", 21)
+    # 依日曆週分組：40 週（以日期分組會拆成 40 × 5 組、每組不足 5 檔而無法計算）
     assert good["ic"] > 0.5 and good["t_stat"] > 5 and good["weeks"] == 40
     assert abs(noise["ic"]) < 0.15
     assert calibration.ic_stats(df.head(4), "trend", 21)["ic"] is None  # 每週不足 5 檔

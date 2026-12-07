@@ -113,8 +113,8 @@ export default function Watchlist() {
         <table>
           <thead>
             <tr>
-              <th>代號</th><th>名稱</th><th>類型</th><th className="r">收盤</th>
-              <th className="r">漲跌</th><th>資料來源</th><th></th>
+              <th>代號</th><th>名稱</th><th>類型</th><th className="r">最新收盤</th>
+              <th className="r">日漲跌</th><th>資料來源</th><th></th>
             </tr>
           </thead>
           <tbody className="stagger-rows">
@@ -134,7 +134,7 @@ export default function Watchlist() {
                 </td>
                 <td className="r">{num(a.last_close)} <small className="muted">{a.currency}</small></td>
                 <td className={`r ${tone(a.change_pct)}`}>{pct(a.change_pct)}</td>
-                <td>{a.data_source === "demo" ? <span className="badge">模擬</span> : a.data_source}</td>
+                <td>{a.data_source === "demo" ? <span className="badge">模擬</span> : a.data_source === "yfinance" ? "Yahoo Finance" : a.data_source}</td>
                 <td className="actions">
                   <button className="ghost" disabled={busy} onClick={() => run(() => api.refreshAsset(a.symbol))}>更新</button>
                   <button className="ghost danger" disabled={busy} onClick={() => run(() => api.deleteAsset(a.symbol))}>刪除</button>

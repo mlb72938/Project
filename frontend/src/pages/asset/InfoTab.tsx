@@ -22,6 +22,7 @@ function fmtExp(key: string, v: unknown): string {
   if (key === "recommendationKey") return REC_LABEL[String(v)] ?? String(v);
   if (Array.isArray(v)) return v.join("、");
   if (typeof v === "number") {
+    if (key === "numberOfAnalystOpinions") return num(v, 0); // 人數是整數
     if (key === "dividendYield") return `${v.toFixed(2)}%`; // yfinance 已是百分比
     if (key === "earningsGrowth" || key === "revenueGrowth") return `${(v * 100).toFixed(2)}%`;
     if (Math.abs(v) >= 1e9) return `${(v / 1e9).toFixed(2)} B`;

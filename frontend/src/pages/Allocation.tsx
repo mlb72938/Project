@@ -205,7 +205,7 @@ export default function Allocation() {
                 <div className="strategy-stats">
                   <span>報酬<b className={p.ret >= 0 ? "up" : "down"}><AnimatedNumber value={p.ret} format={(v) => pct(v, 1)} /></b></span>
                   <span>波動<b><AnimatedNumber value={p.vol} format={(v) => pct(v, 1)} /></b></span>
-                  <span>夏普<b><AnimatedNumber value={p.sharpe ?? 0} format={(v) => v.toFixed(2)} /></b></span>
+                  <span>夏普值<b><AnimatedNumber value={p.sharpe ?? 0} format={(v) => v.toFixed(2)} /></b></span>
                   <span>回撤<b className="down">{pct(p.max_drawdown, 1)}</b></span>
                 </div>
               </button>

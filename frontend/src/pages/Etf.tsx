@@ -347,7 +347,7 @@ export default function Etf() {
                 <h2>風險報酬</h2>
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>ETF</th><th className="r">報酬</th><th className="r">波動</th><th className="r">夏普</th><th className="r">回撤</th></tr></thead>
+                    <thead><tr><th>ETF</th><th className="r">報酬</th><th className="r">波動</th><th className="r">夏普值</th><th className="r">回撤</th></tr></thead>
                     <tbody>
                       {data.symbols.filter((s) => data.metrics[s]).map((s) => {
                         const m = data.metrics[s];

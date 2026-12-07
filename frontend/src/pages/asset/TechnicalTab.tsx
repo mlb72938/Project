@@ -43,7 +43,8 @@ const PANELS: Panel[] = [
 function IndicatorPanel({ panel, data }: { panel: Panel; data: IndicatorPoint[] }) {
   return (
     <div>
-      <h2 title={panel.desc}>{panel.label} <small className="muted">{panel.desc}</small></h2>
+      {/* 說明放在標題下一行並限制一行：說明長短不同時，並排的圖表仍會對齊 */}
+      <h2 className="panel-title" title={panel.desc}>{panel.label}<small className="muted">{panel.desc}</small></h2>
       <div className="chart">
         <ResponsiveContainer width="100%" height={180}>
           <ComposedChart data={data} syncId="asset">
