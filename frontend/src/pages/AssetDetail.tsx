@@ -15,7 +15,7 @@ const TABS: Array<[Tab, string]> = [
   ["technical", "技術分析"],
   ["risk", "風險分析"],
   ["rating", "綜合評價"],
-  ["info", "市場預期與新聞"],
+  ["info", "預期與新聞"],
 ];
 // 台股另有籌碼分頁（三大法人、融資融券）
 const TW_TABS: Array<[Tab, string]> = [...TABS.slice(0, 3), ["chips", "籌碼"], TABS[3]];

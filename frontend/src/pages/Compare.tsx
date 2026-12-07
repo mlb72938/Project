@@ -44,6 +44,7 @@ export default function Compare() {
         <div className="spacer" />
         <PeriodPicker value={period} onChange={setPeriod} />
       </div>
+      <p className="muted small-text">從觀察清單點選要比較的商品（2～8 檔）。</p>
       <div className="chips">
         {assets.map((a) => (
           <button key={a.id} className={`chip ${selected.includes(a.symbol) ? "active" : ""}`} onClick={() => toggle(a.symbol)}>
@@ -52,6 +53,7 @@ export default function Compare() {
         ))}
       </div>
       {assets.length < 2 && <p className="muted">請先在觀察清單加入至少兩個商品。</p>}
+      {assets.length >= 2 && selected.length < 2 && <p className="muted">再選一檔就能開始比較。</p>}
       {error && <p className="error">{error}</p>}
       {data && (
         <div className="fade-in" key={data.symbols.join() + data.period}>
@@ -97,7 +99,7 @@ export default function Compare() {
               <div className="table-wrap">
                 <table>
                   <thead>
-                    <tr><th>代號</th><th className="r">區間報酬</th><th className="r">年化波動</th><th className="r">夏普</th><th className="r">最大回撤</th></tr>
+                    <tr><th>代號</th><th className="r">區間報酬</th><th className="r">年化波動</th><th className="r">夏普值</th><th className="r">最大回撤</th></tr>
                   </thead>
                   <tbody>
                     {data.symbols.map((s) => {

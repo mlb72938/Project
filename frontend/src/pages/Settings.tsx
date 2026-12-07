@@ -47,6 +47,37 @@ export default function Settings() {
       {msg && <p className="info">{msg}</p>}
       {error && <p className="error">{error}</p>}
 
+      <h2>帳號</h2>
+      <form className="toolbar" onSubmit={(e) => { e.preventDefault(); save({ email }, "已更新 Email"); }}>
+        <input value={user?.username ?? ""} disabled aria-label="帳號" />
+        <input type="email" placeholder="Email（選填）" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />
+        <button>儲存</button>
+      </form>
+
+      <h2>投資屬性</h2>
+      <p className="muted small-text">決定「綜合評價」中的適合度判斷與建議的單一部位上限。</p>
+      <div className="option-grid">
+        {PROFILES.map(([k, label, desc]) => (
+          <button key={k} className={`option ${user?.risk_profile === k ? "active" : ""}`}
+            onClick={() => save({ risk_profile: k }, `投資屬性已設定為${label}`)}>
+            <b>{label}</b>
+            <small>{desc}</small>
+          </button>
+        ))}
+      </div>
+
+      <h2>基準幣別</h2>
+      <p className="muted small-text">同時持有台股與海外商品時，投資組合的總值、損益、權重與資產配置都會先換算成這個幣別再計算。</p>
+      <div className="option-grid">
+        {CURRENCIES.map(([k, label]) => (
+          <button key={k} className={`option ${user?.base_currency === k ? "active" : ""}`}
+            onClick={() => save({ base_currency: k }, `基準幣別已設定為${label}（${k}）`)}>
+            <b>{k}</b>
+            <small>{label}</small>
+          </button>
+        ))}
+      </div>
+
       <h2>外觀主題</h2>
       <div className="option-grid stagger">
         {MODES.map(([m, label, desc, [a, b, c]]) => (
@@ -79,37 +110,6 @@ export default function Settings() {
           <small>美股、歐股慣例</small>
         </button>
       </div>
-
-      <h2>投資屬性</h2>
-      <p className="muted small-text">用於「綜合評價」的適合度判斷與建議部位上限。</p>
-      <div className="option-grid">
-        {PROFILES.map(([k, label, desc]) => (
-          <button key={k} className={`option ${user?.risk_profile === k ? "active" : ""}`}
-            onClick={() => save({ risk_profile: k }, `已設定為${label}`)}>
-            <b>{label}</b>
-            <small>{desc}</small>
-          </button>
-        ))}
-      </div>
-
-      <h2>基準幣別</h2>
-      <p className="muted small-text">投資組合的總值、權重、損益與最佳配置都換算成這個幣別（例如同時持有台股與美股時）。</p>
-      <div className="option-grid">
-        {CURRENCIES.map(([k, label]) => (
-          <button key={k} className={`option ${user?.base_currency === k ? "active" : ""}`}
-            onClick={() => save({ base_currency: k }, `基準幣別已設定為 ${k}`)}>
-            <b>{k}</b>
-            <small>{label}</small>
-          </button>
-        ))}
-      </div>
-
-      <h2>帳號</h2>
-      <form className="toolbar" onSubmit={(e) => { e.preventDefault(); save({ email }, "已更新 Email"); }}>
-        <input value={user?.username ?? ""} disabled aria-label="帳號" />
-        <input type="email" placeholder="Email（選填）" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />
-        <button>儲存</button>
-      </form>
     </section>
   );
 }

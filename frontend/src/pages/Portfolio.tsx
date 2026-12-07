@@ -135,7 +135,7 @@ export default function Portfolio() {
         <>
           <h2>穿透分析：實際持有的成分股</h2>
           <p className="muted small-text">
-            把持有的 ETF 依前十大持股拆開，與直接持股合併計算。ETF 占組合 {pct(lt.etf_value / lt.total_value, 0)}。
+            把持有的 ETF 拆成成分股（台股 ETF 用投信公布的完整持股，其他用 Yahoo 前十大），與直接持股合併計算。ETF 占組合 {pct(lt.etf_value / lt.total_value, 0)}。
             {lt.overlaps.length > 0 && <> 重複持有：<b>{lt.overlaps.join("、")}</b>（同時透過多個來源持有）。</>}
           </p>
           <div className="table-wrap">
