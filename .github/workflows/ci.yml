@@ -137,6 +137,19 @@ jobs:
             sleep 3
           done
           exit 1
+      - name: Config reload after deploy (same commands as scripts/deploy.sh)
+        run: |
+          # 設定檔以目錄掛載，部署後重新載入；Caddy 透過 env.sh 帶入 DEFAULT_SNI，重新載入後 HTTPS 要照常運作
+          curl -fsS -X POST http://localhost:9090/-/reload
+          curl -fsS -X POST http://localhost:9093/-/reload
+          # shellcheck disable=SC2016
+          docker compose exec -T caddy sh -c \
+            '. /etc/caddy/env.sh && caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile --force'
+          ./scripts/smoke.sh https://localhost
+          want="$(grep -c '^ *- alert:' deploy/prometheus/alerts.yml)"
+          got="$(curl -fsS http://localhost:9090/api/v1/rules | grep -o '"type":"alerting"' | wc -l)"
+          echo "alert rules: file=$want loaded=$got"
+          test "$want" = "$got"
       - name: Daily backup runs and is scraped
         run: |
           for _ in $(seq 1 30); do
