@@ -2,6 +2,18 @@
 
 本檔由 [release-please](https://github.com/googleapis/release-please) 依 Conventional Commits 自動產生，請勿手動編輯。
 
+## [1.4.0](https://github.com/mlb72938/Project/compare/v1.3.0...v1.4.0) (2026-12-07)
+
+
+### 新功能
+
+* portfolio currency conversion, DB backups, TW chips and dividend calendar, active ETF moves, rating calibration ([#42](https://github.com/mlb72938/Project/issues/42)) ([342de90](https://github.com/mlb72938/Project/commit/342de902dd275e9567ed6ba412037ad57c5003a5))
+
+
+### 錯誤修正
+
+* **deploy:** mount monitoring and Caddy configs as directories and reload them after deploy ([#44](https://github.com/mlb72938/Project/issues/44)) ([76fe1dc](https://github.com/mlb72938/Project/commit/76fe1dc4c559fca825478bb299aff8132a5b7f0d))
+
 ## [1.3.0](https://github.com/mlb72938/Project/compare/v1.2.0...v1.3.0) (2026-12-06)
 
 
