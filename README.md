@@ -335,6 +335,9 @@ cd /opt/finanalyzer && make up
   - 台股的每日工作（證券、ETF 官方資料、類股指數、持股張數）在收盤後 17:30 與 20:30 各更新一次，不適用「3 小時沒有成功」告警。
   - 主機：CPU > 90%、記憶體 < 10%、磁碟 < 10%
   - 備份：超過 26 小時沒有成功備份（`BackupStale`）、找不到備份指標（`BackupMissing`）
+- **設定檔更新**：Prometheus、Alertmanager、Caddy 的設定以目錄掛載，`scripts/deploy.sh` 部署成功後重新載入，並檢查 Prometheus 載入的告警規則數與 `alerts.yml` 一致。
+  - 以前掛載單一檔案，部署時 `git checkout` 換掉檔案後，容器仍看到舊檔：正式環境的告警規則停在 10 條，`DataQualityErrors` 與備份告警都沒有生效。
+  - Caddy 重新載入時透過 [deploy/caddy/env.sh](deploy/caddy/env.sh) 帶入 `DEFAULT_SNI`，與啟動時一致（少了它，用 IP 連線會出現 TLS 錯誤）。
 - **告警規則測試**：規則附有 promtool 單元測試（[alerts.test.yml](deploy/prometheus/alerts.test.yml)），CI 每次都會跑。
 - **告警流向**：Alertmanager → 後端 `/api/ops/alerts`（Bearer token 驗證）→ 存入資料庫，顯示在「系統狀態」頁。
   - 在 `.env` 設定 `ALERT_DISCORD_WEBHOOK`，或 `ALERT_TELEGRAM_TOKEN` 加 `ALERT_TELEGRAM_CHAT_ID`，就會同步推播。

@@ -43,6 +43,26 @@ up() {
   TAG="$1" "${COMPOSE[@]}" up -d --no-build --remove-orphans --wait --wait-timeout 180 || return 1
 }
 
+# 監控與入口的設定檔（Prometheus 規則、Alertmanager、Caddyfile）以目錄掛載：git checkout 換了檔案後，
+# 沒有被重建的容器也看得到新檔，重新載入即可生效。失敗只記錄警告（服務沿用舊設定，不影響部署）。
+reload_configs() {
+  curl -fsS -X POST http://127.0.0.1:9090/-/reload >/dev/null 2>&1 \
+    || log "警告：Prometheus 設定重新載入失敗"
+  curl -fsS -X POST http://127.0.0.1:9093/-/reload >/dev/null 2>&1 \
+    || log "警告：Alertmanager 設定重新載入失敗"
+  # shellcheck disable=SC2016
+  "${COMPOSE[@]}" exec -T caddy sh -c \
+    '. /etc/caddy/env.sh && caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile' >/dev/null 2>&1 \
+    || log "警告：Caddy 設定重新載入失敗（沿用舊設定）"
+  # 確認 Prometheus 載入的告警規則數和 alerts.yml 一致（曾因掛載單一檔案而停在舊版規則 13 天）
+  local want got
+  want="$(grep -c '^ *- alert:' deploy/prometheus/alerts.yml || true)"
+  got="$(curl -fsS http://127.0.0.1:9090/api/v1/rules 2>/dev/null | grep -o '"type":"alerting"' | wc -l || true)"
+  if [ "$want" != "$got" ]; then
+    log "警告：Prometheus 載入 ${got:-0} 條告警規則，alerts.yml 有 $want 條"
+  fi
+}
+
 log "部署 $NEW_TAG（版本 $NEW_VERSION），目前版本：${PREV_TAG:-無}"
 if ! predeploy_backup; then
   log "失敗：部署前備份沒有成功，未部署 $NEW_TAG（確認資料庫狀態，或以 SKIP_BACKUP=1 略過）"
@@ -52,6 +72,7 @@ if up "$NEW_TAG" && ./scripts/smoke.sh; then
   echo "$NEW_TAG" > "$STATE_DIR/current"
   [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$NEW_TAG" ] && echo "$PREV_TAG" > "$STATE_DIR/previous"
   log "成功：$NEW_TAG"
+  reload_configs
   docker image prune -f >/dev/null
   exit 0
 fi

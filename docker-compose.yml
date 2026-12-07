@@ -45,14 +45,14 @@ services:
     # 從 SITE_ADDRESS（如 https://192.168.56.10）取出主機名稱給 Caddyfile 的 default_sni
     entrypoint: ["/bin/sh", "-c"]
     command:
-      - h="$${SITE_ADDRESS#*://}"; export DEFAULT_SNI="$${h%%[:/]*}";
-        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+      - . /etc/caddy/env.sh && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
     volumes:
-      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # 設定檔一律掛載「目錄」：部署時 git checkout 會換掉檔案，掛載單一檔案的話容器會一直看到舊檔
+      - ./deploy/caddy:/etc/caddy:ro
       - caddy_data:/data        # 憑證與內建 CA（刪除會重新簽發）
       - caddy_config:/config
     depends_on:
@@ -171,8 +171,7 @@ services:
       - --storage.tsdb.retention.time=15d
       - --web.enable-lifecycle
     volumes:
-      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./deploy/prometheus:/etc/prometheus:ro   # 目錄掛載，部署後 /-/reload 即可套用新規則
       - prometheus_data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
@@ -195,7 +194,7 @@ services:
       - printf %s "$$ALERT_WEBHOOK_TOKEN" > /tmp/alert-token &&
         exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/alertmanager
     volumes:
-      - ./deploy/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./deploy/alertmanager:/etc/alertmanager:ro
       - alertmanager_data:/alertmanager
     ports:
       - "127.0.0.1:9093:9093"
