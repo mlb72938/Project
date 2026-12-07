@@ -305,7 +305,31 @@ cd /opt/finanalyzer && make up
 | 情境 | `.env` 設定 | 憑證 |
 |---|---|---|
 | 區網或 VM IP（預設） | `PUBLIC_URL=https://<VM IP>`，`TLS_MODE=internal` | Caddy 內建 CA 簽發。執行 `make trust-ca` 取得 `caddy-root.crt`，匯入電腦的「受信任的根憑證」後，瀏覽器就不會警告 |
-| 公開網域 | `PUBLIC_URL=https://fin.example.com`，`TLS_MODE=you@example.com` | 自動向 Let's Encrypt 申請並續期（需要 80 與 443 對外可達） |
+| 內網機器 + DuckDNS 免費網域 | `PUBLIC_URL=https://<名稱>.duckdns.org`，`TLS_MODE=duckdns`，`DUCKDNS_TOKEN`，`ACME_EMAIL` | Let's Encrypt 正式憑證，以 DNS 驗證，不需要對外開放連接埠 |
+| 公開網域 | `PUBLIC_URL=https://fin.example.com`，`TLS_MODE=acme`，`ACME_EMAIL` | Let's Encrypt，HTTP 驗證（需要 80 與 443 對外可達）。舊寫法 `TLS_MODE=you@example.com` 仍可使用 |
+
+Caddy 使用官方映像加上 DuckDNS 模組（[caddy/Dockerfile](caddy/Dockerfile)），部署時在 VM 上建置，第一次約需 1～2 分鐘。
+
+#### 改用 DuckDNS 正式憑證
+
+1. 到 [duckdns.org](https://www.duckdns.org) 登入，新增一個子網域（例如 `finapp`），`current ip` 填 VM 的內網 IP（例如 `192.168.56.10`），記下頁面上的 token。
+2. 編輯 VM 上的 `/opt/finanalyzer/.env`：
+   ```bash
+   PUBLIC_URL=https://finapp.duckdns.org
+   TLS_MODE=duckdns
+   DUCKDNS_TOKEN=<DuckDNS 的 token>
+   ACME_EMAIL=<你的 Email>
+   ```
+3. 重新部署目前版本，讓 Caddy、後端（CORS）、Grafana 套用新網址：`./scripts/deploy.sh $(cat .deploy/current)`。
+   - Caddy 會向 DuckDNS 寫入驗證用的 TXT 紀錄並取得憑證（約 1～2 分鐘），之後每 60 天左右自動續期。
+   - 查看進度：`docker compose logs -f caddy`，出現 `certificate obtained successfully` 即完成。
+4. 改用 `https://finapp.duckdns.org` 開啟網站，瀏覽器不再出現憑證警告。原本的 `https://<VM IP>` 不再提供服務。
+5. 選做：GitHub repo 變數 `PUBLIC_URL` 一併改成新網址（CD 部署頁面顯示的連結）。
+
+注意事項：
+- 網域解析到內網 IP，只有同一個區網內的裝置能連線；外出時需要 VPN。
+- 部分路由器有「DNS rebinding 防護」，會擋掉解析到內網 IP 的公開網域，造成網域連不上。可在路由器將 `duckdns.org` 加入例外，或在電腦的 hosts 檔加入 `192.168.56.10 finapp.duckdns.org`。
+- 設定不完整（沒有 token，或 `ACME_EMAIL` 仍是 `admin@localhost`）時 Caddy 不會啟動，部署的冒煙測試會失敗並自動回滾，`docker compose logs caddy` 會顯示缺少的設定。
 
 ### 3. 自動部署到 VM
 

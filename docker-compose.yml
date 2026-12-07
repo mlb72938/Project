@@ -36,12 +36,15 @@ x-build-args: &build-args
 
 services:
   caddy:
-    image: caddy:2.8.4-alpine
+    # 官方 Caddy 加上 DuckDNS DNS 驗證模組（caddy/Dockerfile）；在部署的機器上建置（scripts/deploy.sh）
+    image: fin-analyzer-caddy:2.8.4-duckdns0.4.0
+    build: ./caddy
     restart: unless-stopped
     environment:
       SITE_ADDRESS: ${PUBLIC_URL:-https://localhost}
       TLS_MODE: ${TLS_MODE:-internal}
       ACME_EMAIL: ${ACME_EMAIL:-admin@localhost}
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:-}
     # 從 SITE_ADDRESS（如 https://192.168.56.10）取出主機名稱給 Caddyfile 的 default_sni
     entrypoint: ["/bin/sh", "-c"]
     command:

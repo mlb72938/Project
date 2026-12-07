@@ -1,20 +1,40 @@
 # Caddy：HTTPS 入口。自動申請 / 續期憑證，HTTP 自動轉 HTTPS。
 #
-# SITE_ADDRESS 設定方式（寫在 .env）：
-#   localhost / VM 的 IP（如 https://192.168.56.10）→ TLS_MODE=internal：Caddy 自建 CA 簽發（瀏覽器需信任根憑證，見 make trust-ca）
-#   公開網域（如 fin.example.com）              → TLS_MODE=你的 Email：自動向 Let's Encrypt 申請正式憑證
+# 憑證來源由 .env 的 TLS_MODE 決定（deploy/caddy/env.sh 換成 TLS_SNIPPET，選擇下方的 tls_* 設定）：
+#   internal  PUBLIC_URL 為 localhost 或內網 IP：Caddy 自建 CA 簽發（瀏覽器需信任根憑證，見 make trust-ca）
+#   acme      PUBLIC_URL 為可從網際網路連進來的網域：Let's Encrypt HTTP 驗證
+#   duckdns   PUBLIC_URL 為 DuckDNS 子網域（例如 https://finapp.duckdns.org），機器在內網也可以：
+#             Let's Encrypt DNS 驗證，需要 DUCKDNS_TOKEN 與 ACME_EMAIL
 {
 	email {$ACME_EMAIL:admin@localhost}
 	# 用 IP 連線時瀏覽器 / curl 不送 SNI，Caddy 在 Docker 內只看得到容器 IP 而找不到憑證（TLS internal error）。
-	# DEFAULT_SNI 由 docker-compose 從 SITE_ADDRESS 取出主機名稱。
+	# DEFAULT_SNI 由 env.sh 從 SITE_ADDRESS 取出主機名稱。
 	default_sni {$DEFAULT_SNI:localhost}
 	servers {
 		metrics
 	}
 }
 
+# ---------------------------------------------------------------- 憑證來源
+(tls_internal) {
+	tls internal
+}
+
+(tls_acme) {
+	tls {$ACME_EMAIL}
+}
+
+# DNS-01：向 DuckDNS 寫入 _acme-challenge TXT 紀錄。token 在執行時才從環境變數讀取，不會出現在設定 JSON 中。
+# 以公開 DNS 檢查 TXT 是否生效（內網的 DNS 可能看不到或有快取）。
+(tls_duckdns) {
+	tls {$ACME_EMAIL} {
+		dns duckdns {env.DUCKDNS_TOKEN}
+		resolvers 1.1.1.1 8.8.8.8
+	}
+}
+
 {$SITE_ADDRESS:localhost} {
-	tls {$TLS_MODE:internal}
+	import tls_{$TLS_SNIPPET:internal}
 	encode zstd gzip
 
 	header {
