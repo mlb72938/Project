@@ -4,7 +4,7 @@ import {
   Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis,
 } from "recharts";
 import { api, type OptimizeResult, type StrategyPortfolio, num, pct } from "../api";
-import { AnimatedNumber, GrowBar, SkeletonBlock } from "../components/motion";
+import { AnimatedNumber, GrowBar, SkeletonBlock, Tabs, useTabParam } from "../components/motion";
 
 const TOOLTIP_STYLE = { background: "var(--panel)", border: "1px solid var(--border)", padding: ".5rem .75rem", borderRadius: 6 };
 const STRAT_COLOR: Record<string, string> = {
@@ -24,6 +24,14 @@ const STRAT_DESC: Record<string, string> = {
   aggressive: "積極：效率前緣上偏高報酬、高波動的位置",
 };
 const PERIODS = [["1y", "1 年"], ["2y", "2 年"], ["3y", "3 年"], ["5y", "5 年"]] as const;
+
+type View = "strategies" | "weights" | "backtest";
+const VIEWS: Array<[View, string]> = [
+  ["strategies", "策略比較"],
+  ["weights", "權重與調整"],
+  ["backtest", "回測與診斷"],
+];
+const VIEW_KEYS = VIEWS.map(([k]) => k);
 
 // 散佈圖的點（百分比）
 type Pt = { x: number; y: number; name?: string; sharpe?: number | null };
@@ -55,6 +63,7 @@ export default function Allocation() {
   const [focus, setFocus] = useState("max_sharpe");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [view, setView] = useTabParam(VIEW_KEYS, "strategies");
 
   useEffect(() => {
     Promise.all([api.portfolio(), api.listAssets()]).then(([pf, wl]) => {
@@ -162,149 +171,171 @@ export default function Allocation() {
             單一資產上限 {pct(data.max_weight, 0)}。只做多、不含交易成本。
           </p>
 
-          <h2>效率前緣</h2>
-          <div className="chart">
-            <ResponsiveContainer width="100%" height={440}>
-              <ScatterChart margin={{ top: 20, right: 30, bottom: 20, left: 10 }}>
-                <CartesianGrid stroke="var(--grid)" />
-                <XAxis type="number" dataKey="x" name="年化波動" unit="%" tick={{ fontSize: 12 }} domain={["auto", "auto"]}
-                  label={{ value: "年化波動（風險）%", position: "insideBottom", offset: -10, fontSize: 12 }} />
-                <YAxis type="number" dataKey="y" name="年化報酬" unit="%" tick={{ fontSize: 12 }} domain={["auto", "auto"]} width={60}
-                  label={{ value: "預期年化報酬 %", angle: -90, position: "insideLeft", fontSize: 12 }} />
-                <ZAxis range={[18, 18]} />
-                <Tooltip content={<ScatterTip />} />
-                <Legend verticalAlign="top" height={30} />
-                <Scatter name="隨機組合" data={cloud} fill="var(--muted)" fillOpacity={0.22} isAnimationActive={false} />
-                <Scatter name="效率前緣" data={frontier} fill="var(--accent)" line={{ stroke: "var(--accent)", strokeWidth: 3 }}
-                  shape={() => <g />} animationDuration={900} />
-                <Scatter name="單一資產" data={assets} fill="var(--c6)"
-                  shape={(p: { cx?: number; cy?: number }) => <rect x={(p.cx ?? 0) - 5} y={(p.cy ?? 0) - 5} width={10} height={10} fill="var(--c6)" />}>
-                  <LabelList dataKey="name" position="right" fontSize={11} fill="var(--muted)" />
-                </Scatter>
-                {data.portfolios.map((p) => (
-                  <Scatter key={p.key} name={p.name} data={[toPt(p, p.name)]} fill={STRAT_COLOR[p.key]}
-                    shape={(s: { cx?: number; cy?: number }) => (
-                      <circle cx={s.cx} cy={s.cy} r={p.key === focus ? 10 : 7} fill={STRAT_COLOR[p.key]}
-                        stroke="var(--panel)" strokeWidth={2} className="strategy-dot" onClick={() => setFocus(p.key)} />
-                    )} />
-                ))}
-              </ScatterChart>
-            </ResponsiveContainer>
-          </div>
-          <p className="muted small-text">
-            灰點為 1,500 組隨機權重組合；藍線為效率前緣（相同風險下報酬最高的組合）。位於前緣下方代表承擔了相同風險卻得到較少報酬。點擊彩色圓點可查看該配置。
-          </p>
-
-          <h2>配置策略比較</h2>
-          <div className="strategy-grid stagger">
-            {data.portfolios.map((p) => (
-              <button key={p.key} className={`strategy-card ${p.key === focus ? "active" : ""}`}
-                style={{ borderTopColor: STRAT_COLOR[p.key] }} onClick={() => setFocus(p.key)}>
-                <b>{p.name}</b>
-                <small className="muted">{STRAT_DESC[p.key]}</small>
-                <div className="strategy-stats">
-                  <span>報酬<b className={p.ret >= 0 ? "up" : "down"}><AnimatedNumber value={p.ret} format={(v) => pct(v, 1)} /></b></span>
-                  <span>波動<b><AnimatedNumber value={p.vol} format={(v) => pct(v, 1)} /></b></span>
-                  <span>夏普值<b><AnimatedNumber value={p.sharpe ?? 0} format={(v) => v.toFixed(2)} /></b></span>
-                  <span>回撤<b className="down">{pct(p.max_drawdown, 1)}</b></span>
-                </div>
-              </button>
-            ))}
-          </div>
-
-          {focused && weightRows && (
-            <div className="grid2 wide-left">
-              <div>
-                <h2>{focused.name}：權重 vs 風險貢獻</h2>
+          <Tabs tabs={VIEWS} value={view} onChange={setView} />
+          <div className="tab-panel" key={view}>
+            {view === "strategies" && (
+              <>
+                <h2>效率前緣</h2>
                 <div className="chart">
-                  <ResponsiveContainer width="100%" height={Math.max(220, weightRows.length * 44)}>
-                    <BarChart data={weightRows} layout="vertical" margin={{ left: 10, right: 30 }}>
-                      <CartesianGrid stroke="var(--grid)" horizontal={false} />
-                      <XAxis type="number" unit="%" tick={{ fontSize: 12 }} domain={[0, "auto"]} />
-                      <YAxis type="category" dataKey="symbol" width={80} tick={{ fontSize: 12 }} />
-                      <Tooltip formatter={(v) => `${Number(v).toFixed(1)}%`} contentStyle={TOOLTIP_STYLE} />
-                      <Legend />
-                      <Bar dataKey="weight" name="資金權重" fill={STRAT_COLOR[focused.key]} radius={[0, 4, 4, 0]} animationDuration={700} />
-                      <Bar dataKey="risk" name="風險貢獻" fill="var(--c3)" fillOpacity={0.6} radius={[0, 4, 4, 0]} animationDuration={700} />
-                    </BarChart>
+                  <ResponsiveContainer width="100%" height={440}>
+                    <ScatterChart margin={{ top: 20, right: 30, bottom: 20, left: 10 }}>
+                      <CartesianGrid stroke="var(--grid)" />
+                      <XAxis type="number" dataKey="x" name="年化波動" unit="%" tick={{ fontSize: 12 }} domain={["auto", "auto"]}
+                        label={{ value: "年化波動（風險）%", position: "insideBottom", offset: -10, fontSize: 12 }} />
+                      <YAxis type="number" dataKey="y" name="年化報酬" unit="%" tick={{ fontSize: 12 }} domain={["auto", "auto"]} width={60}
+                        label={{ value: "預期年化報酬 %", angle: -90, position: "insideLeft", fontSize: 12 }} />
+                      <ZAxis range={[18, 18]} />
+                      <Tooltip content={<ScatterTip />} />
+                      <Legend verticalAlign="top" height={30} />
+                      <Scatter name="隨機組合" data={cloud} fill="var(--muted)" fillOpacity={0.22} isAnimationActive={false} />
+                      <Scatter name="效率前緣" data={frontier} fill="var(--accent)" line={{ stroke: "var(--accent)", strokeWidth: 3 }}
+                        shape={() => <g />} animationDuration={900} />
+                      <Scatter name="單一資產" data={assets} fill="var(--c6)"
+                        shape={(p: { cx?: number; cy?: number }) => <rect x={(p.cx ?? 0) - 5} y={(p.cy ?? 0) - 5} width={10} height={10} fill="var(--c6)" />}>
+                        <LabelList dataKey="name" position="right" fontSize={11} fill="var(--muted)" />
+                      </Scatter>
+                      {data.portfolios.map((p) => (
+                        <Scatter key={p.key} name={p.name} data={[toPt(p, p.name)]} fill={STRAT_COLOR[p.key]}
+                          shape={(s: { cx?: number; cy?: number }) => (
+                            <circle cx={s.cx} cy={s.cy} r={p.key === focus ? 10 : 7} fill={STRAT_COLOR[p.key]}
+                              stroke="var(--panel)" strokeWidth={2} className="strategy-dot" onClick={() => setFocus(p.key)} />
+                          )} />
+                      ))}
+                    </ScatterChart>
                   </ResponsiveContainer>
                 </div>
-                <p className="muted small-text">風險貢獻遠大於資金權重的資產，是組合波動的主要來源。</p>
-              </div>
-              <div>
-                <h2>調整建議（目前 → {focused.name}）</h2>
-                {!current ? (
-                  <p className="muted">所選商品不在持倉中，無法比較目前配置。</p>
-                ) : focused.key === "current" ? (
-                  <p className="muted">請選擇其他策略來比較。</p>
-                ) : (
-                  <div className="table-wrap">
-                    <table>
-                      <thead><tr><th>代號</th><th className="r">目前</th><th className="r">目標</th><th className="r">調整</th>{data.total_value && <th className="r">金額（{data.base_currency}）</th>}</tr></thead>
-                      <tbody className="stagger-rows">
-                        {data.symbols.map((s) => {
-                          const d = focused.weights[s] - (current.weights[s] ?? 0);
-                          return (
-                            <tr key={s}>
-                              <td>{s}</td>
-                              <td className="r">{pct(current.weights[s] ?? 0, 1)}</td>
-                              <td className="r">{pct(focused.weights[s], 1)}</td>
-                              <td className={`r ${d > 0.005 ? "up" : d < -0.005 ? "down" : "muted"}`}>{d > 0 ? "+" : ""}{(d * 100).toFixed(1)}%</td>
-                              {data.total_value && <td className="r">{d > 0 ? "+" : ""}{num(d * data.total_value, 0)}</td>}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                <p className="muted small-text">
+                  灰點為 1,500 組隨機權重組合；藍線為效率前緣（相同風險下報酬最高的組合）。位於前緣下方代表承擔了相同風險卻得到較少報酬。點擊彩色圓點可查看該配置。
+                </p>
+
+                <h2>配置策略比較</h2>
+                <div className="strategy-grid stagger">
+                  {data.portfolios.map((p) => (
+                    <button key={p.key} className={`strategy-card ${p.key === focus ? "active" : ""}`}
+                      style={{ borderTopColor: STRAT_COLOR[p.key] }} onClick={() => setFocus(p.key)}>
+                      <b>{p.name}</b>
+                      <small className="muted">{STRAT_DESC[p.key]}</small>
+                      <div className="strategy-stats">
+                        <span>報酬<b className={p.ret >= 0 ? "up" : "down"}><AnimatedNumber value={p.ret} format={(v) => pct(v, 1)} /></b></span>
+                        <span>波動<b><AnimatedNumber value={p.vol} format={(v) => pct(v, 1)} /></b></span>
+                        <span>夏普值<b><AnimatedNumber value={p.sharpe ?? 0} format={(v) => v.toFixed(2)} /></b></span>
+                        <span>回撤<b className="down">{pct(p.max_drawdown, 1)}</b></span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {view === "weights" && (
+              <>
+                <div className="title-row" style={{ marginTop: "1rem" }}>
+                  <label className="muted">
+                    比較的策略：
+                    <select value={focus} onChange={(e) => setFocus(e.target.value)} aria-label="比較的策略">
+                      {data.portfolios.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+                    </select>
+                  </label>
+                  <span className="muted small-text">也可以在「策略比較」點選卡片或圖上的圓點切換。</span>
+                </div>
+                {focused && weightRows && (
+                  <div className="grid2 wide-left">
+                    <div>
+                      <h2>{focused.name}：權重 vs 風險貢獻</h2>
+                      <div className="chart">
+                        <ResponsiveContainer width="100%" height={Math.max(220, weightRows.length * 44)}>
+                          <BarChart data={weightRows} layout="vertical" margin={{ left: 10, right: 30 }}>
+                            <CartesianGrid stroke="var(--grid)" horizontal={false} />
+                            <XAxis type="number" unit="%" tick={{ fontSize: 12 }} domain={[0, "auto"]} />
+                            <YAxis type="category" dataKey="symbol" width={80} tick={{ fontSize: 12 }} />
+                            <Tooltip formatter={(v) => `${Number(v).toFixed(1)}%`} contentStyle={TOOLTIP_STYLE} />
+                            <Legend />
+                            <Bar dataKey="weight" name="資金權重" fill={STRAT_COLOR[focused.key]} radius={[0, 4, 4, 0]} animationDuration={700} />
+                            <Bar dataKey="risk" name="風險貢獻" fill="var(--c3)" fillOpacity={0.6} radius={[0, 4, 4, 0]} animationDuration={700} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                      <p className="muted small-text">風險貢獻遠大於資金權重的資產，是組合波動的主要來源。</p>
+                    </div>
+                    <div>
+                      <h2>調整建議（目前 → {focused.name}）</h2>
+                      {!current ? (
+                        <p className="muted">所選商品不在持倉中，無法比較目前配置。</p>
+                      ) : focused.key === "current" ? (
+                        <p className="muted">請選擇其他策略來比較。</p>
+                      ) : (
+                        <div className="table-wrap">
+                          <table>
+                            <thead><tr><th>代號</th><th className="r">目前</th><th className="r">目標</th><th className="r">調整</th>{data.total_value && <th className="r">金額（{data.base_currency}）</th>}</tr></thead>
+                            <tbody className="stagger-rows">
+                              {data.symbols.map((s) => {
+                                const d = focused.weights[s] - (current.weights[s] ?? 0);
+                                return (
+                                  <tr key={s}>
+                                    <td>{s}</td>
+                                    <td className="r">{pct(current.weights[s] ?? 0, 1)}</td>
+                                    <td className="r">{pct(focused.weights[s], 1)}</td>
+                                    <td className={`r ${d > 0.005 ? "up" : d < -0.005 ? "down" : "muted"}`}>{d > 0 ? "+" : ""}{(d * 100).toFixed(1)}%</td>
+                                    {data.total_value && <td className="r">{d > 0 ? "+" : ""}{num(d * data.total_value, 0)}</td>}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
-              </div>
-            </div>
-          )}
 
-          <h2>各策略權重一覽</h2>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr><th>代號</th>{data.portfolios.map((p) => <th key={p.key} className="r" style={{ color: STRAT_COLOR[p.key] }}>{p.name}</th>)}</tr>
-              </thead>
-              <tbody>
-                {data.symbols.map((s) => (
-                  <tr key={s}>
-                    <td>{s}</td>
-                    {data.portfolios.map((p) => (
-                      <td key={p.key} className="r weight-cell">
-                        {pct(p.weights[s], 1)}
-                        <GrowBar value={p.weights[s]} color={STRAT_COLOR[p.key]} />
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                <h2>各策略權重一覽</h2>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>代號</th>{data.portfolios.map((p) => <th key={p.key} className="r" style={{ color: STRAT_COLOR[p.key] }}>{p.name}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {data.symbols.map((s) => (
+                        <tr key={s}>
+                          <td>{s}</td>
+                          {data.portfolios.map((p) => (
+                            <td key={p.key} className="r weight-cell">
+                              {pct(p.weights[s], 1)}
+                              <GrowBar value={p.weights[s]} color={STRAT_COLOR[p.key]} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+            {view === "backtest" && (
+              <>
+                <h2>歷史回測（每日再平衡，起點 = 1）</h2>
+                <div className="chart">
+                  <ResponsiveContainer width="100%" height={320}>
+                    <LineChart data={data.backtest}>
+                      <CartesianGrid stroke="var(--grid)" />
+                      <XAxis dataKey="date" minTickGap={50} tick={{ fontSize: 12 }} />
+                      <YAxis domain={["auto", "auto"]} width={50} tick={{ fontSize: 12 }} />
+                      <Tooltip formatter={(v) => Number(v).toFixed(3)} contentStyle={TOOLTIP_STYLE} />
+                      <Legend />
+                      {data.portfolios.map((p) => (
+                        <Line key={p.key} dataKey={p.key} name={p.name} stroke={STRAT_COLOR[p.key]} dot={false}
+                          strokeWidth={p.key === focus ? 3 : 1.5} strokeOpacity={p.key === focus ? 1 : 0.6} animationDuration={900} />
+                      ))}
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+                <p className="muted small-text">回測使用與最佳化相同的歷史資料（樣本內），結果必然偏樂觀，不代表未來績效。</p>
+
+                <h2>投資組合診斷與建議</h2>
+                <ul className="signals stagger">{data.advice.map((a) => <li key={a}>{a}</li>)}</ul>
+                <p className="disclaimer">以上配置由數學最佳化自動產生，僅供學習參考，不構成任何投資建議。</p>
+              </>
+            )}
           </div>
-
-          <h2>歷史回測（每日再平衡，起點 = 1）</h2>
-          <div className="chart">
-            <ResponsiveContainer width="100%" height={320}>
-              <LineChart data={data.backtest}>
-                <CartesianGrid stroke="var(--grid)" />
-                <XAxis dataKey="date" minTickGap={50} tick={{ fontSize: 12 }} />
-                <YAxis domain={["auto", "auto"]} width={50} tick={{ fontSize: 12 }} />
-                <Tooltip formatter={(v) => Number(v).toFixed(3)} contentStyle={TOOLTIP_STYLE} />
-                <Legend />
-                {data.portfolios.map((p) => (
-                  <Line key={p.key} dataKey={p.key} name={p.name} stroke={STRAT_COLOR[p.key]} dot={false}
-                    strokeWidth={p.key === focus ? 3 : 1.5} strokeOpacity={p.key === focus ? 1 : 0.6} animationDuration={900} />
-                ))}
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-          <p className="muted small-text">回測使用與最佳化相同的歷史資料（樣本內），結果必然偏樂觀，不代表未來績效。</p>
-
-          <h2>投資組合診斷與建議</h2>
-          <ul className="signals stagger">{data.advice.map((a) => <li key={a}>{a}</li>)}</ul>
-          <p className="disclaimer">以上配置由數學最佳化自動產生，僅供學習參考，不構成任何投資建議。</p>
         </div>
       )}
     </section>

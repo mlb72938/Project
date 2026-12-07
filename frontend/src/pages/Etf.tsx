@@ -3,7 +3,7 @@ import {
   Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { api, type EtfCompare, type EtfHolder, type Period, money, num, pct, signed, tone } from "../api";
-import { GrowBar, SkeletonBlock } from "../components/motion";
+import { GrowBar, Segmented, SkeletonBlock, Tabs, useTabParam } from "../components/motion";
 import PeriodPicker from "../components/PeriodPicker";
 import TwEtfDetail from "../components/TwEtfDetail";
 import { ActiveEtfMoves } from "../components/TwMarket";
@@ -11,6 +11,16 @@ import { ActiveEtfMoves } from "../components/TwMarket";
 const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
 const QUICK = ["0050.TW", "006208.TW", "00878.TW", "0056.TW", "00679B.TWO", "SPY", "VOO", "QQQ", "VTI", "SCHD"];
 const TOOLTIP_STYLE = { background: "var(--panel)", border: "1px solid var(--border)" };
+
+type View = "compare" | "holdings" | "performance" | "official" | "moves";
+const VIEWS: Array<[View, string]> = [
+  ["compare", "比較"],
+  ["holdings", "成分股"],
+  ["performance", "績效"],
+  ["official", "官方資料"],
+  ["moves", "持股動向"],
+];
+const VIEW_KEYS = VIEWS.map(([k]) => k);
 
 function overlapColor(v: number) {
   const a = Math.min(1, v / 0.6) * 0.75;
@@ -30,7 +40,10 @@ export default function Etf() {
   const [holders, setHolders] = useState<EtfHolder[] | null>(null);
   const [onlyCommon, setOnlyCommon] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [view, setView] = useTabParam(VIEW_KEYS, "compare");
 
+  // 先載入觀察清單中的 ETF 作為預設選擇，再做第一次比較（否則畫面上選取的與比較結果不一致）
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     api.listAssets().then((a) => {
       const etfs = a.filter((x) => x.asset_type === "etf").map((x) => x.symbol);
@@ -38,7 +51,7 @@ export default function Etf() {
         setPool((p) => [...new Set([...etfs, ...p])]);
         if (etfs.length >= 2) setSelected(etfs.slice(0, 3));
       }
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => setReady(true));
   }, []);
 
   const run = async () => {
@@ -60,10 +73,10 @@ export default function Etf() {
   };
 
   useEffect(() => {
-    run();
+    if (ready) run();
     // 只在第一次與期間變更時自動比較
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [period]);
+  }, [period, ready]);
 
   const toggle = (s: string) =>
     setSelected((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : cur.length < 5 ? [...cur, s] : cur));
@@ -143,271 +156,309 @@ export default function Etf() {
         <span className="muted">自動抓取成分股、產業配置與費用率；台股 ETF 另有證交所的淨值、折溢價、受益人數與配息</span>
       </div>
 
-      <div className="panel controls">
-        <div>
-          <div className="label">選擇 2～5 檔 ETF</div>
-          <div className="chips">
-            {pool.map((s) => (
-              <button key={s} className={`chip ${selected.includes(s) ? "active" : ""}`} onClick={() => toggle(s)}>{s}</button>
-            ))}
-            <input className="small" placeholder="其他代號，如 00919、00679B、VT" value={extra}
-              onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addExtra()} aria-label="加入 ETF 代號" />
-          </div>
-        </div>
-        <div className="controls-row">
-          <div>
-            <div className="label">績效期間</div>
-            <PeriodPicker value={period} onChange={setPeriod} />
-          </div>
-          <div className="spacer" />
-          <button onClick={run} disabled={busy}>{busy ? "抓取中…" : "開始比較"}</button>
-        </div>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {busy && !data && <SkeletonBlock height={360} />}
-
-      {data && (
-        <div className={busy ? "dim" : "fade-in"} key={data.symbols.join()}>
-          <div className="etf-cards stagger">
-            {data.profiles.map((p, i) => (
-              <button key={p.symbol} className={`etf-card ${focus === p.symbol ? "active" : ""}`}
-                style={{ borderTopColor: COLORS[i] }} onClick={() => setFocus(p.symbol)}>
-                <div className="factor-head">
-                  <b>{p.symbol}</b>
-                  {p.data_source === "demo" && <span className="badge">模擬</span>}
-                </div>
-                <small className="muted ellipsis">{p.name}</small>
-                <dl>
-                  {p.tw?.index_name && <><dt>追蹤指數</dt><dd className="ellipsis" title={p.tw.index_name}>{p.tw.index_name}</dd></>}
-                  <dt>內扣費用</dt><dd>{pct(p.expense_ratio, 2)}</dd>
-                  <dt>規模</dt><dd>{money(p.total_assets)}</dd>
-                  {p.tw && <>
-                    <dt>淨值</dt><dd>{num(p.tw.nav, 2)}</dd>
-                    <dt>折溢價</dt><dd className={tone(p.tw.premium_pct)}>{p.tw.premium_pct == null ? "—" : `${p.tw.premium_pct > 0 ? "+" : ""}${p.tw.premium_pct.toFixed(2)}%`}</dd>
-                    {p.tw.units != null && <><dt>已發行</dt><dd>{num(p.tw.units / 1000, 0)} 張</dd></>}
-                    {p.tw.units_change != null && <><dt>當日申贖</dt><dd className={tone(p.tw.units_change)}>{signed(p.tw.units_change / 1000)} 張</dd></>}
-                    {p.tw.holders != null && <><dt>受益人數</dt><dd>{num(p.tw.holders, 0)}</dd></>}
-                    {p.tw.dividends.length > 0 && <><dt>近 12 月配息</dt><dd>{num(p.tw.dividend_12m, 2)}（{pct(p.tw.dividend_yield, 2)}）</dd></>}
-                  </>}
-                  <dt>周轉率</dt><dd>{pct(p.turnover, 0)}</dd>
-                  <dt>前十大占比</dt><dd>{pct(p.top10_weight, 1)}</dd>
-                  <dt>最大持股</dt><dd>{pct(p.top1_weight, 1)}</dd>
-                </dl>
-                <small className="muted ellipsis">
-                  {p.family || "—"}
-                  {p.tw && ` · ${p.tw.market === "TPEx" ? "上櫃" : "上市"}${p.tw.category ? ` · ${p.tw.category}` : ""}`}
-                </small>
-              </button>
-            ))}
-          </div>
-
-          {insights.length > 0 && <ul className="signals stagger">{insights.map((t) => <li key={t}>{t}</li>)}</ul>}
-
-          <div className="grid2">
-            <div>
-              <h2>持股重疊度</h2>
-              <div className="table-wrap">
-                <table className="corr">
-                  <thead><tr><th></th>{data.symbols.map((s) => <th key={s}>{s}</th>)}</tr></thead>
-                  <tbody>
-                    {data.symbols.map((r) => (
-                      <tr key={r}>
-                        <th>{r}</th>
-                        {data.symbols.map((c) => {
-                          const v = data.overlap[r][c];
-                          const n = data.common?.[r]?.[c];
-                          return (
-                            <td key={c} style={{ background: r === c ? "var(--panel-2)" : overlapColor(v) }}>
-                              {r === c ? "—" : pct(v, 0)}
-                              {r !== c && n != null && <small className="muted overlap-count">{n} 檔</small>}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="muted small-text">
-                重疊度 = 兩檔共同持股的權重取較小者加總；下方數字為共同持有的成分股檔數。
-                {data.profiles.every((p) => p.holdings_source === "issuer")
-                  ? "台股 ETF 以投信公布的完整持股張數換算。"
-                  : "Yahoo 只提供前十大持股，這些 ETF 的實際重疊可能更高。"}
-              </p>
-            </div>
-            <div>
-              <h2>{focused?.symbol} 前十大持股{focused?.holdings_source === "issuer" && <small className="muted">（完整持股共 {focused.holdings.length} 檔，投信公布 {focused.holdings_as_of}）</small>}</h2>
-              <div className="panel holdings-list">
-                {focused?.holdings.slice(0, 10).map((h) => (
-                  <div key={h.symbol} className="holding-row">
-                    <span className="mono">{h.symbol}</span>
-                    <span className="muted ellipsis">{h.name}</span>
-                    <span className="r">{h.lots != null ? `${num(h.lots, 0)} 張 · ` : ""}{pct(h.weight, 2)}</span>
-                    <GrowBar value={h.weight} max={Math.max(...(focused?.holdings.map((x) => x.weight) ?? [1]))} />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="title-row" style={{ marginTop: "1.5rem" }}>
-            <h2 style={{ margin: 0 }}>成分股對照</h2>
-            <div className="spacer" />
-            <label className="muted small-text">
-              <input type="checkbox" checked={onlyCommon} onChange={(e) => setOnlyCommon(e.target.checked)} /> 只看共同持有
-            </label>
-          </div>
-          <p className="muted small-text">
-            {(() => {
-              const full = data.profiles.filter((p) => p.holdings_source === "issuer").map((p) => p.symbol);
-              const top = data.profiles.filter((p) => p.holdings_source !== "issuer").map((p) => p.symbol);
-              return [
-                full.length ? `${full.join("、")}：投信公布的完整持股（權重與張數）` : "",
-                top.length ? `${top.join("、")}：只有 Yahoo 前十大比例` : "",
-              ].filter(Boolean).join("；");
-            })()}
-            。共 {data.holdings.length} 檔成分股，{data.holdings.filter((h) => h.count > 1).length} 檔被兩檔以上持有。
-          </p>
-          {(() => {
-            const rows = data.holdings.filter((h) => !onlyCommon || h.count > 1);
-            const shown = showAll ? rows : rows.slice(0, 30);
-            return (
-              <>
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr><th>股票</th><th>名稱</th>{data.symbols.map((s, i) => <th key={s} className="r" style={{ color: COLORS[i] }}>{s}</th>)}<th className="r">共同持有</th></tr>
-                    </thead>
-                    <tbody className="stagger-rows">
-                      {shown.map((h) => (
-                        <tr key={h.symbol}>
-                          <td className="mono">{h.symbol}</td>
-                          <td className="muted">{h.name}</td>
-                          {data.symbols.map((s, i) => (
-                            <td key={s} className="r weight-cell">
-                              {h.weights[s] != null ? pct(h.weights[s], 2) : <span className="muted">—</span>}
-                              {h.lots?.[s] != null && <small className="muted lots-cell">{num(h.lots[s], 0)} 張</small>}
-                              {h.weights[s] != null && <GrowBar value={h.weights[s]} max={0.3} color={COLORS[i]} />}
-                            </td>
-                          ))}
-                          <td className="r">{h.count > 1 ? <span className="badge">{h.count} 檔</span> : ""}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {rows.length > 30 && (
-                  <button className="ghost" onClick={() => setShowAll((v) => !v)}>
-                    {showAll ? "收合" : `顯示全部 ${rows.length} 檔`}
-                  </button>
-                )}
-              </>
-            );
-          })()}
-
-          {data.sectors.length > 0 && (
-            <>
-              <h2>產業配置</h2>
-              <div className="chart">
-                <ResponsiveContainer width="100%" height={Math.max(280, data.sectors.length * 34)}>
-                  <BarChart data={data.sectors.map((r) => ({ ...r, ...Object.fromEntries(data.symbols.map((s) => [s, Number(r[s]) * 100])) }))}
-                    layout="vertical" margin={{ left: 10, right: 20 }}>
-                    <CartesianGrid stroke="var(--grid)" horizontal={false} />
-                    <XAxis type="number" unit="%" tick={{ fontSize: 12 }} />
-                    <YAxis type="category" dataKey="label" width={90} tick={{ fontSize: 12 }} />
-                    <Tooltip formatter={(v) => `${Number(v).toFixed(1)}%`} contentStyle={TOOLTIP_STYLE} />
-                    <Legend />
-                    {data.symbols.map((s, i) => <Bar key={s} dataKey={s} fill={COLORS[i]} radius={[0, 3, 3, 0]} />)}
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </>
-          )}
-
-          {focused?.tw && <TwEtfDetail key={focused.symbol} symbol={focused.symbol} />}
-
-          {data.normalized.length > 0 && (
-            <div className="grid2 wide-left">
-              <div>
-                <h2>累積績效（起點 = 100）</h2>
-                <div className="chart">
-                  <ResponsiveContainer width="100%" height={300}>
-                    <LineChart data={data.normalized}>
-                      <CartesianGrid stroke="var(--grid)" />
-                      <XAxis dataKey="date" minTickGap={50} tick={{ fontSize: 12 }} />
-                      <YAxis domain={["auto", "auto"]} width={45} tick={{ fontSize: 12 }} />
-                      <Tooltip contentStyle={TOOLTIP_STYLE} />
-                      <Legend />
-                      {data.symbols.map((s, i) => <Line key={s} dataKey={s} stroke={COLORS[i]} dot={false} strokeWidth={2} />)}
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-              <div>
-                <h2>風險報酬</h2>
-                <div className="table-wrap">
-                  <table>
-                    <thead><tr><th>ETF</th><th className="r">報酬</th><th className="r">波動</th><th className="r">夏普值</th><th className="r">回撤</th></tr></thead>
-                    <tbody>
-                      {data.symbols.filter((s) => data.metrics[s]).map((s) => {
-                        const m = data.metrics[s];
-                        return (
-                          <tr key={s}>
-                            <td>{s}</td>
-                            <td className={`r ${tone(m.period_return)}`}>{pct(m.period_return, 1)}</td>
-                            <td className="r">{pct(m.annualized_volatility, 1)}</td>
-                            <td className="r">{num(m.sharpe_ratio)}</td>
-                            <td className="r down">{pct(m.max_drawdown, 1)}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      <ActiveEtfMoves />
-
-      <h2>哪些 ETF 持有這檔股票？</h2>
-      <div className="toolbar">
-        <input placeholder="股票代號，如 2330.TW、NVDA" value={holderQ} onChange={(e) => setHolderQ(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && lookup()} aria-label="股票代號" />
-        <button onClick={lookup}>查詢</button>
-      </div>
-      {holders && (
-        holders.length === 0 ? <p className="muted">在已抓取的 ETF 中找不到。台股 ETF 以投信公布的完整持股比對；其他 ETF 只比對前十大持股。</p> : (
+      <Tabs tabs={VIEWS} value={view} onChange={setView} />
+      <div className="tab-panel" key={view === "moves" ? "moves" : "compare"}>
+        {view !== "moves" && (
           <>
-            {holders.some((h) => h.lots != null) && (
-              <p className="muted small-text">
-                台股 ETF 合計持有 <b>{num(holders.reduce((s, h) => s + (h.lots ?? 0), 0), 0)}</b> 張
-                {holders.some((h) => h.active_lots != null) &&
-                  `（最近一期主動增減 ${signed(holders.reduce((s, h) => s + (h.active_lots ?? 0), 0))} 張）`}
-              </p>
-            )}
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>ETF</th><th>名稱</th><th className="r">持有張數</th><th className="r">主動增減（張）</th><th className="r">權重</th><th>資料</th></tr></thead>
-                <tbody className="stagger-rows">
-                  {holders.map((h) => (
-                    <tr key={h.etf}>
-                      <td>{h.etf}</td>
-                      <td className="muted">{h.name}</td>
-                      <td className="r">{h.lots != null ? num(h.lots, 0) : h.shares != null ? `${num(h.shares, 0)} 股` : "—"}</td>
-                      <td className={`r ${tone(h.active_lots)}`}>{signed(h.active_lots)}</td>
-                      <td className="r">{pct(h.weight, 2)}</td>
-                      <td className="muted small-text">{h.source === "issuer" ? `投信 ${h.as_of ?? ""}` : "Yahoo 前十大"}</td>
-                    </tr>
+            <div className="panel controls">
+              <div>
+                <div className="label">選擇 2～5 檔 ETF</div>
+                <div className="chips">
+                  {pool.map((s) => (
+                    <button key={s} className={`chip ${selected.includes(s) ? "active" : ""}`} onClick={() => toggle(s)}>{s}</button>
                   ))}
-                </tbody>
-              </table>
+                  <input className="small" placeholder="其他代號，如 00919、00679B、VT" value={extra}
+                    onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addExtra()} aria-label="加入 ETF 代號" />
+                </div>
+              </div>
+              <div className="controls-row">
+                <div>
+                  <div className="label">績效期間</div>
+                  <PeriodPicker value={period} onChange={setPeriod} />
+                </div>
+                <div className="spacer" />
+                <button onClick={run} disabled={busy}>{busy ? "抓取中…" : "開始比較"}</button>
+              </div>
             </div>
+            {error && <p className="error">{error}</p>}
+            {busy && !data && <SkeletonBlock height={360} />}
+
+            {data && (
+              <div className={busy ? "dim" : "fade-in"} key={data.symbols.join() + view}>
+                {view === "compare" && (
+                  <>
+                    <div className="etf-cards stagger">
+                      {data.profiles.map((p, i) => (
+                        <button key={p.symbol} className={`etf-card ${focus === p.symbol ? "active" : ""}`}
+                          style={{ borderTopColor: COLORS[i] }} onClick={() => setFocus(p.symbol)}>
+                          <div className="factor-head">
+                            <b>{p.symbol}</b>
+                            {p.data_source === "demo" && <span className="badge">模擬</span>}
+                          </div>
+                          <small className="muted ellipsis">{p.name}</small>
+                          <dl>
+                            {p.tw?.index_name && <><dt>追蹤指數</dt><dd className="ellipsis" title={p.tw.index_name}>{p.tw.index_name}</dd></>}
+                            <dt>內扣費用</dt><dd>{pct(p.expense_ratio, 2)}</dd>
+                            <dt>規模</dt><dd>{money(p.total_assets)}</dd>
+                            {p.tw && <>
+                              <dt>淨值</dt><dd>{num(p.tw.nav, 2)}</dd>
+                              <dt>折溢價</dt><dd className={tone(p.tw.premium_pct)}>{p.tw.premium_pct == null ? "—" : `${p.tw.premium_pct > 0 ? "+" : ""}${p.tw.premium_pct.toFixed(2)}%`}</dd>
+                              {p.tw.units != null && <><dt>已發行</dt><dd>{num(p.tw.units / 1000, 0)} 張</dd></>}
+                              {p.tw.units_change != null && <><dt>當日申贖</dt><dd className={tone(p.tw.units_change)}>{signed(p.tw.units_change / 1000)} 張</dd></>}
+                              {p.tw.holders != null && <><dt>受益人數</dt><dd>{num(p.tw.holders, 0)}</dd></>}
+                              {p.tw.dividends.length > 0 && <><dt>近 12 月配息</dt><dd>{num(p.tw.dividend_12m, 2)}（{pct(p.tw.dividend_yield, 2)}）</dd></>}
+                            </>}
+                            <dt>周轉率</dt><dd>{pct(p.turnover, 0)}</dd>
+                            <dt>前十大占比</dt><dd>{pct(p.top10_weight, 1)}</dd>
+                            <dt>最大持股</dt><dd>{pct(p.top1_weight, 1)}</dd>
+                          </dl>
+                          <small className="muted ellipsis">
+                            {p.family || "—"}
+                            {p.tw && ` · ${p.tw.market === "TPEx" ? "上櫃" : "上市"}${p.tw.category ? ` · ${p.tw.category}` : ""}`}
+                          </small>
+                        </button>
+                      ))}
+                    </div>
+
+                    {insights.length > 0 && <ul className="signals stagger">{insights.map((t) => <li key={t}>{t}</li>)}</ul>}
+
+                    <div className="grid2">
+                      <div>
+                        <h2>持股重疊度</h2>
+                        <div className="table-wrap">
+                          <table className="corr">
+                            <thead><tr><th></th>{data.symbols.map((s) => <th key={s}>{s}</th>)}</tr></thead>
+                            <tbody>
+                              {data.symbols.map((r) => (
+                                <tr key={r}>
+                                  <th>{r}</th>
+                                  {data.symbols.map((c) => {
+                                    const v = data.overlap[r][c];
+                                    const n = data.common?.[r]?.[c];
+                                    return (
+                                      <td key={c} style={{ background: r === c ? "var(--panel-2)" : overlapColor(v) }}>
+                                        {r === c ? "—" : pct(v, 0)}
+                                        {r !== c && n != null && <small className="muted overlap-count">{n} 檔</small>}
+                                      </td>
+                                    );
+                                  })}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        <p className="muted small-text">
+                          重疊度 = 兩檔共同持股的權重取較小者加總；下方數字為共同持有的成分股檔數。
+                          {data.profiles.every((p) => p.holdings_source === "issuer")
+                            ? "台股 ETF 以投信公布的完整持股張數換算。"
+                            : "Yahoo 只提供前十大持股，這些 ETF 的實際重疊可能更高。"}
+                        </p>
+                      </div>
+                      <div>
+                        <h2>{focused?.symbol} 前十大持股{focused?.holdings_source === "issuer" && <small className="muted">（完整持股共 {focused.holdings.length} 檔，投信公布 {focused.holdings_as_of}）</small>}</h2>
+                        <div className="panel holdings-list">
+                          {focused?.holdings.slice(0, 10).map((h) => (
+                            <div key={h.symbol} className="holding-row">
+                              <span className="mono">{h.symbol}</span>
+                              <span className="muted ellipsis">{h.name}</span>
+                              <span className="r">{h.lots != null ? `${num(h.lots, 0)} 張 · ` : ""}{pct(h.weight, 2)}</span>
+                              <GrowBar value={h.weight} max={Math.max(...(focused?.holdings.map((x) => x.weight) ?? [1]))} />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+                {view === "holdings" && (
+                  <>
+                    <div className="title-row" style={{ marginTop: "1.5rem" }}>
+                      <h2 style={{ margin: 0 }}>成分股對照</h2>
+                      <div className="spacer" />
+                      <label className="muted small-text">
+                        <input type="checkbox" checked={onlyCommon} onChange={(e) => setOnlyCommon(e.target.checked)} /> 只看共同持有
+                      </label>
+                    </div>
+                    <p className="muted small-text">
+                      {(() => {
+                        const full = data.profiles.filter((p) => p.holdings_source === "issuer").map((p) => p.symbol);
+                        const top = data.profiles.filter((p) => p.holdings_source !== "issuer").map((p) => p.symbol);
+                        return [
+                          full.length ? `${full.join("、")}：投信公布的完整持股（權重與張數）` : "",
+                          top.length ? `${top.join("、")}：只有 Yahoo 前十大比例` : "",
+                        ].filter(Boolean).join("；");
+                      })()}
+                      。共 {data.holdings.length} 檔成分股，{data.holdings.filter((h) => h.count > 1).length} 檔被兩檔以上持有。
+                    </p>
+                    {(() => {
+                      const rows = data.holdings.filter((h) => !onlyCommon || h.count > 1);
+                      const shown = showAll ? rows : rows.slice(0, 30);
+                      return (
+                        <>
+                          <div className="table-wrap">
+                            <table>
+                              <thead>
+                                <tr><th>股票</th><th>名稱</th>{data.symbols.map((s, i) => <th key={s} className="r" style={{ color: COLORS[i] }}>{s}</th>)}<th className="r">共同持有</th></tr>
+                              </thead>
+                              <tbody className="stagger-rows">
+                                {shown.map((h) => (
+                                  <tr key={h.symbol}>
+                                    <td className="mono">{h.symbol}</td>
+                                    <td className="muted">{h.name}</td>
+                                    {data.symbols.map((s, i) => (
+                                      <td key={s} className="r weight-cell">
+                                        {h.weights[s] != null ? pct(h.weights[s], 2) : <span className="muted">—</span>}
+                                        {h.lots?.[s] != null && <small className="muted lots-cell">{num(h.lots[s], 0)} 張</small>}
+                                        {h.weights[s] != null && <GrowBar value={h.weights[s]} max={0.3} color={COLORS[i]} />}
+                                      </td>
+                                    ))}
+                                    <td className="r">{h.count > 1 ? <span className="badge">{h.count} 檔</span> : ""}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                          {rows.length > 30 && (
+                            <button className="ghost" onClick={() => setShowAll((v) => !v)}>
+                              {showAll ? "收合" : `顯示全部 ${rows.length} 檔`}
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
+
+                    {data.sectors.length > 0 && (
+                      <>
+                        <h2>產業配置</h2>
+                        <div className="chart">
+                          <ResponsiveContainer width="100%" height={Math.max(280, data.sectors.length * 34)}>
+                            <BarChart data={data.sectors.map((r) => ({ ...r, ...Object.fromEntries(data.symbols.map((s) => [s, Number(r[s]) * 100])) }))}
+                              layout="vertical" margin={{ left: 10, right: 20 }}>
+                              <CartesianGrid stroke="var(--grid)" horizontal={false} />
+                              <XAxis type="number" unit="%" tick={{ fontSize: 12 }} />
+                              <YAxis type="category" dataKey="label" width={90} tick={{ fontSize: 12 }} />
+                              <Tooltip formatter={(v) => `${Number(v).toFixed(1)}%`} contentStyle={TOOLTIP_STYLE} />
+                              <Legend />
+                              {data.symbols.map((s, i) => <Bar key={s} dataKey={s} fill={COLORS[i]} radius={[0, 3, 3, 0]} />)}
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+                {view === "performance" && (
+                  <>
+                    {data.normalized.length === 0 && <p className="muted">這段期間沒有共同的交易日，無法比較績效。</p>}
+                    {data.normalized.length > 0 && (
+                      <div className="grid2 wide-left">
+                        <div>
+                          <h2>累積績效（起點 = 100）</h2>
+                          <div className="chart">
+                            <ResponsiveContainer width="100%" height={300}>
+                              <LineChart data={data.normalized}>
+                                <CartesianGrid stroke="var(--grid)" />
+                                <XAxis dataKey="date" minTickGap={50} tick={{ fontSize: 12 }} />
+                                <YAxis domain={["auto", "auto"]} width={45} tick={{ fontSize: 12 }} />
+                                <Tooltip contentStyle={TOOLTIP_STYLE} />
+                                <Legend />
+                                {data.symbols.map((s, i) => <Line key={s} dataKey={s} stroke={COLORS[i]} dot={false} strokeWidth={2} />)}
+                              </LineChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </div>
+                        <div>
+                          <h2>風險報酬</h2>
+                          <div className="table-wrap">
+                            <table>
+                              <thead><tr><th>ETF</th><th className="r">報酬</th><th className="r">波動</th><th className="r">夏普值</th><th className="r">回撤</th></tr></thead>
+                              <tbody>
+                                {data.symbols.filter((s) => data.metrics[s]).map((s) => {
+                                  const m = data.metrics[s];
+                                  return (
+                                    <tr key={s}>
+                                      <td>{s}</td>
+                                      <td className={`r ${tone(m.period_return)}`}>{pct(m.period_return, 1)}</td>
+                                      <td className="r">{pct(m.annualized_volatility, 1)}</td>
+                                      <td className="r">{num(m.sharpe_ratio)}</td>
+                                      <td className="r down">{pct(m.max_drawdown, 1)}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+                {view === "official" && <OfficialData profiles={data.profiles} focus={focus} onFocus={setFocus} />}
+              </div>
+            )}
           </>
-        )
-      )}
+        )}
+        {view === "moves" && (
+          <>
+            <h2>哪些 ETF 持有這檔股票？</h2>
+            <div className="toolbar">
+              <input placeholder="股票代號，如 2330.TW、NVDA" value={holderQ} onChange={(e) => setHolderQ(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && lookup()} aria-label="股票代號" />
+              <button onClick={lookup}>查詢</button>
+            </div>
+            {holders && (
+              holders.length === 0 ? <p className="muted">在已抓取的 ETF 中找不到。台股 ETF 以投信公布的完整持股比對；其他 ETF 只比對前十大持股。</p> : (
+                <>
+                  {holders.some((h) => h.lots != null) && (
+                    <p className="muted small-text">
+                      台股 ETF 合計持有 <b>{num(holders.reduce((s, h) => s + (h.lots ?? 0), 0), 0)}</b> 張
+                      {holders.some((h) => h.active_lots != null) &&
+                        `（最近一期主動增減 ${signed(holders.reduce((s, h) => s + (h.active_lots ?? 0), 0))} 張）`}
+                    </p>
+                  )}
+                  <div className="table-wrap">
+                    <table>
+                      <thead><tr><th>ETF</th><th>名稱</th><th className="r">持有張數</th><th className="r">主動增減（張）</th><th className="r">權重</th><th>資料</th></tr></thead>
+                      <tbody className="stagger-rows">
+                        {holders.map((h) => (
+                          <tr key={h.etf}>
+                            <td>{h.etf}</td>
+                            <td className="muted">{h.name}</td>
+                            <td className="r">{h.lots != null ? num(h.lots, 0) : h.shares != null ? `${num(h.shares, 0)} 股` : "—"}</td>
+                            <td className={`r ${tone(h.active_lots)}`}>{signed(h.active_lots)}</td>
+                            <td className="r">{pct(h.weight, 2)}</td>
+                            <td className="muted small-text">{h.source === "issuer" ? `投信 ${h.as_of ?? ""}` : "Yahoo 前十大"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )
+            )}
+            <ActiveEtfMoves />
+          </>
+        )}
+      </div>
     </section>
+  );
+}
+
+/** 台股 ETF 的官方資料：申贖、完整持股張數與變化（只有台股 ETF 有） */
+function OfficialData({ profiles, focus, onFocus }: { profiles: EtfCompare["profiles"]; focus: string | null; onFocus: (s: string) => void }) {
+  const tw = profiles.filter((p) => p.tw);
+  if (tw.length === 0) {
+    return <p className="muted">所選的 ETF 都不是台股 ETF，沒有證交所與投信公布的申贖、持股張數資料。</p>;
+  }
+  const current = tw.find((p) => p.symbol === focus)?.symbol ?? tw[0].symbol;
+  return (
+    <>
+      {tw.length > 1 && (
+        <div className="title-row" style={{ marginTop: "1rem" }}>
+          <Segmented label="選擇 ETF" options={tw.map((p) => [p.symbol, p.symbol] as [string, string])} value={current} onChange={onFocus} />
+        </div>
+      )}
+      <TwEtfDetail key={current} symbol={current} />
+    </>
   );
 }

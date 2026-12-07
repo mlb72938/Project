@@ -85,3 +85,10 @@ def test_my_activity(client):
     assert acts[0]["path"] == "/api/assets" and acts[0]["query"] == "foo=bar"
     assert any(a["method"] == "POST" and a["body"]["symbol"] == "MSFT" for a in acts)
     assert all(a["method"] == "POST" for a in client.get("/api/audit/me?method=post").json())
+    # 分頁：offset 跳過最新的幾筆。只看 POST，查詢本身（GET）也會被記錄，不會讓頁面位移
+    for sym in ("AAPL", "NVDA"):
+        client.post("/api/assets", json={"symbol": sym})
+    posts = client.get("/api/audit/me?method=post").json()
+    first = client.get("/api/audit/me?method=post&limit=2").json()
+    second = client.get("/api/audit/me?method=post&limit=2&offset=2").json()
+    assert [a["id"] for a in first + second] == [a["id"] for a in posts[:4]]

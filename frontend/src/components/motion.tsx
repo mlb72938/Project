@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 export const prefersReducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -94,7 +95,7 @@ export function Tabs<T extends string>({
     update();
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
-  }, [value, tabs.length]);
+  }, [value, tabs.map(([k, l]) => k + l).join()]);
 
   return (
     <div className="tabs" role="tablist">
@@ -113,6 +114,47 @@ export function Tabs<T extends string>({
         </button>
       ))}
       <span className="tabs-bar" style={{ transform: `translateX(${bar.left}px)`, width: bar.width }} />
+    </div>
+  );
+}
+
+/**
+ * 分頁狀態存在網址（?tab=），重新整理或分享連結都會回到同一個分頁。
+ * 用 replace 更新網址：按「上一頁」回到上一個頁面，而不是上一個分頁。
+ */
+export function useTabParam<T extends string>(keys: readonly T[], fallback: T, param = "tab"): [T, (v: T) => void] {
+  const [params, setParams] = useSearchParams();
+  const raw = params.get(param) as T | null;
+  const value = raw != null && keys.includes(raw) ? raw : fallback;
+  const set = (v: T) =>
+    setParams((cur) => {
+      const next = new URLSearchParams(cur);
+      if (v === fallback) next.delete(param);
+      else next.set(param, v);
+      return next;
+    }, { replace: true });
+  return [value, set];
+}
+
+/** 頁面內的次層切換（比 Tabs 輕量，用在分頁裡再分區） */
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: Array<[T, string]>;
+  value: T;
+  onChange: (v: T) => void;
+  label: string;
+}) {
+  return (
+    <div className="segmented sub-nav" role="tablist" aria-label={label}>
+      {options.map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={k === value} className={k === value ? "active" : ""} onClick={() => onChange(k)}>
+          {l}
+        </button>
+      ))}
     </div>
   );
 }

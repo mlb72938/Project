@@ -2,16 +2,25 @@ import { FormEvent, useEffect, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { Link } from "react-router-dom";
 import { api, type DividendEvent, type Lookthrough, type PortfolioSummary, num, pct, tone } from "../api";
-import { AnimatedNumber, GrowBar, SkeletonCards } from "../components/motion";
+import { AnimatedNumber, GrowBar, SkeletonCards, Tabs, useTabParam } from "../components/motion";
 import { DividendTable } from "../components/TwMarket";
 
 const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)", "var(--c7)", "var(--c8)"];
+
+type View = "holdings" | "lookthrough" | "dividends";
+const VIEWS: Array<[View, string]> = [
+  ["holdings", "持倉"],
+  ["lookthrough", "穿透分析"],
+  ["dividends", "除權息"],
+];
+const VIEW_KEYS = VIEWS.map(([k]) => k);
 
 export default function Portfolio() {
   const [data, setData] = useState<PortfolioSummary | null>(null);
   const [form, setForm] = useState({ symbol: "", quantity: "", avg_cost: "", note: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useTabParam(VIEW_KEYS, "holdings");
 
   const [lt, setLt] = useState<Lookthrough | null>(null);
   const [dividends, setDividends] = useState<DividendEvent[]>([]);
@@ -62,13 +71,6 @@ export default function Portfolio() {
         <div className="spacer" />
         <Link className="btn-link" to="/allocation">效率前緣 / 最佳配置 →</Link>
       </div>
-      <form className="toolbar" onSubmit={onAdd}>
-        <input placeholder="代號" value={form.symbol} required onChange={(e) => setForm({ ...form, symbol: e.target.value })} />
-        <input type="number" step="any" min="0" placeholder="數量" required value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
-        <input type="number" step="any" min="0" placeholder="平均成本" required value={form.avg_cost} onChange={(e) => setForm({ ...form, avg_cost: e.target.value })} />
-        <input placeholder="備註（選填）" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
-        <button disabled={busy}>{busy ? "處理中…" : "新增持倉"}</button>
-      </form>
       {error && <p className="error">{error}</p>}
       {!data && !error && <SkeletonCards count={6} />}
       {data && (
@@ -94,83 +96,108 @@ export default function Portfolio() {
               </div>
             ))}
           </div>
-          <div className="grid2 wide-left">
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>代號</th><th className="r">數量</th><th className="r">成本</th><th className="r">現價</th><th className="r">市值</th><th className="r">損益</th><th className="r">{data.base_currency} 市值</th><th className="r">權重</th><th></th></tr>
-                </thead>
-                <tbody>
-                  {data.holdings.length === 0 && <tr><td colSpan={9} className="muted">尚無持倉。</td></tr>}
-                  {data.holdings.map((h) => (
-                    <tr key={h.id}>
-                      <td title={h.note}>{h.symbol}<br /><small className="muted">{h.currency}</small></td>
-                      <td className="r">{num(h.quantity, 4)}</td>
-                      <td className="r">{num(h.avg_cost)}</td>
-                      <td className="r">{num(h.last_price)}</td>
-                      <td className="r">{num(h.market_value)}</td>
-                      <td className={`r ${tone(h.unrealized_pnl)}`}>{num(h.unrealized_pnl)}<br /><small>{pct(h.unrealized_pnl_pct)}</small></td>
-                      <td className="r" title={h.fx_rate != null && h.currency !== data.base_currency ? `匯率 ${num(h.fx_rate, 4)}` : undefined}>{num(h.market_value_base, 0)}</td>
-                      <td className="r">{pct(h.weight, 1)}</td>
-                      <td><button className="ghost danger" disabled={busy} onClick={() => run(() => api.deleteHolding(h.id))}>刪除</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="chart">
-              <ResponsiveContainer width="100%" height={300}>
-                <PieChart>
-                  <Pie data={pie} dataKey="value" nameKey="name" innerRadius={60} outerRadius={110} label={(e) => e.name}>
-                    {pie.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                  </Pie>
-                  <Tooltip formatter={(v) => num(Number(v))} contentStyle={{ background: "var(--panel)", border: "1px solid var(--border)" }} />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
         </>
       )}
-      {lt && lt.etf_value > 0 && (
-        <>
-          <h2>穿透分析：實際持有的成分股</h2>
-          <p className="muted small-text">
-            把持有的 ETF 拆成成分股（台股 ETF 用投信公布的完整持股，其他用 Yahoo 前十大），與直接持股合併計算。ETF 占組合 {pct(lt.etf_value / lt.total_value, 0)}。
-            {lt.overlaps.length > 0 && <> 重複持有：<b>{lt.overlaps.join("、")}</b>（同時透過多個來源持有）。</>}
-          </p>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>標的</th><th>名稱</th><th className="r">實際市值（{lt.base_currency}）</th><th className="r">占組合</th><th>來源</th></tr></thead>
-              <tbody className="stagger-rows">
-                {lt.exposures.slice(0, 15).map((e) => (
-                  <tr key={e.symbol}>
-                    <td className="mono">{e.symbol}</td>
-                    <td className="muted">{e.name}</td>
-                    <td className="r">{num(e.value, 0)}</td>
-                    <td className="r weight-cell">{pct(e.weight, 1)}<GrowBar value={e.weight} max={lt.exposures[0]?.weight || 1} /></td>
-                    <td className="small-text">{Object.entries(e.via).map(([k, v]) => `${k} ${pct(v / e.value, 0)}`).join("、")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-      {dividends.length > 0 && (
-        <>
-          <h2>除權息行事曆</h2>
-          <p className="muted small-text">
-            持倉與觀察清單中的台股（含 ETF 收益分配），過去 30 天到未來 90 天。
-            預估可領 = 現金股利 × 持有股數（未扣二代健保補充保費與匯費）。
-            {(() => {
-              const total = dividends.filter((d) => d.est_cash && d.ex_date >= new Date().toISOString().slice(0, 10)).reduce((a, d) => a + (d.est_cash ?? 0), 0);
-              return total > 0 ? <> 未來預估合計 <b>{num(total, 0)}</b> 元。</> : null;
-            })()}
-            海外商品沒有官方的除權息預告來源，未列入。
-          </p>
-          <DividendTable events={dividends} mine />
-        </>
-      )}
+
+      <Tabs tabs={VIEWS} value={view} onChange={setView} />
+      <div className="tab-panel" key={view}>
+        {view === "holdings" && (
+          <>
+            <form className="toolbar" onSubmit={onAdd}>
+              <input placeholder="代號" value={form.symbol} required onChange={(e) => setForm({ ...form, symbol: e.target.value })} />
+              <input type="number" step="any" min="0" placeholder="數量" required value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} />
+              <input type="number" step="any" min="0" placeholder="平均成本" required value={form.avg_cost} onChange={(e) => setForm({ ...form, avg_cost: e.target.value })} />
+              <input placeholder="備註（選填）" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+              <button disabled={busy}>{busy ? "處理中…" : "新增持倉"}</button>
+            </form>
+            {data && (
+              <div className="grid2 wide-left">
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>代號</th><th className="r">數量</th><th className="r">成本</th><th className="r">現價</th><th className="r">市值</th><th className="r">損益</th><th className="r">{data.base_currency} 市值</th><th className="r">權重</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                      {data.holdings.length === 0 && <tr><td colSpan={9} className="muted">尚無持倉。</td></tr>}
+                      {data.holdings.map((h) => (
+                        <tr key={h.id}>
+                          <td title={h.note}>{h.symbol}<br /><small className="muted">{h.currency}</small></td>
+                          <td className="r">{num(h.quantity, 4)}</td>
+                          <td className="r">{num(h.avg_cost)}</td>
+                          <td className="r">{num(h.last_price)}</td>
+                          <td className="r">{num(h.market_value)}</td>
+                          <td className={`r ${tone(h.unrealized_pnl)}`}>{num(h.unrealized_pnl)}<br /><small>{pct(h.unrealized_pnl_pct)}</small></td>
+                          <td className="r" title={h.fx_rate != null && h.currency !== data.base_currency ? `匯率 ${num(h.fx_rate, 4)}` : undefined}>{num(h.market_value_base, 0)}</td>
+                          <td className="r">{pct(h.weight, 1)}</td>
+                          <td><button className="ghost danger" disabled={busy} onClick={() => run(() => api.deleteHolding(h.id))}>刪除</button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="chart">
+                  <ResponsiveContainer width="100%" height={300}>
+                    <PieChart>
+                      <Pie data={pie} dataKey="value" nameKey="name" innerRadius={60} outerRadius={110} label={(e) => e.name}>
+                        {pie.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                      </Pie>
+                      <Tooltip formatter={(v) => num(Number(v))} contentStyle={{ background: "var(--panel)", border: "1px solid var(--border)" }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+        {view === "lookthrough" && (
+          lt && lt.etf_value > 0 ? (
+            <>
+              <h2>穿透分析：實際持有的成分股</h2>
+              <p className="muted small-text">
+                把持有的 ETF 拆成成分股（台股 ETF 用投信公布的完整持股，其他用 Yahoo 前十大），與直接持股合併計算。ETF 占組合 {pct(lt.etf_value / lt.total_value, 0)}。
+                {lt.overlaps.length > 0 && <> 重複持有：<b>{lt.overlaps.join("、")}</b>（同時透過多個來源持有）。</>}
+              </p>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>標的</th><th>名稱</th><th className="r">實際市值（{lt.base_currency}）</th><th className="r">占組合</th><th>來源</th></tr></thead>
+                  <tbody className="stagger-rows">
+                    {lt.exposures.slice(0, 15).map((e) => (
+                      <tr key={e.symbol}>
+                        <td className="mono">{e.symbol}</td>
+                        <td className="muted">{e.name}</td>
+                        <td className="r">{num(e.value, 0)}</td>
+                        <td className="r weight-cell">{pct(e.weight, 1)}<GrowBar value={e.weight} max={lt.exposures[0]?.weight || 1} /></td>
+                        <td className="small-text">{Object.entries(e.via).map(([k, v]) => `${k} ${pct(v / e.value, 0)}`).join("、")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+            <p className="muted">持倉中沒有 ETF，或 ETF 的成分股資料還沒抓到。持有 ETF 後，這裡會把 ETF 拆成成分股，和直接持股合併計算實際曝險。</p>
+          )
+        )}
+        {view === "dividends" && (
+          dividends.length > 0 ? (
+            <>
+              <h2>除權息行事曆</h2>
+              <p className="muted small-text">
+                持倉與觀察清單中的台股（含 ETF 收益分配），過去 30 天到未來 90 天。
+                預估可領 = 現金股利 × 持有股數（未扣二代健保補充保費與匯費）。
+                {(() => {
+                  const total = dividends.filter((d) => d.est_cash && d.ex_date >= new Date().toISOString().slice(0, 10)).reduce((a, d) => a + (d.est_cash ?? 0), 0);
+                  return total > 0 ? <> 未來預估合計 <b>{num(total, 0)}</b> 元。</> : null;
+                })()}
+                海外商品沒有官方的除權息預告來源，未列入。
+              </p>
+              <DividendTable events={dividends} mine />
+            </>
+          ) : (
+            <p className="muted">持倉與觀察清單中的台股，過去 30 天到未來 90 天沒有除權息。海外商品沒有官方的除權息預告來源，未列入。</p>
+          )
+        )}
+      </div>
     </section>
   );
 }
