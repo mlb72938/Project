@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type CrawlRun, type DividendEvent, type EtfFlowRank, type MarketIndicator, type MarketOverview, type News, money, num, pct, signed, tone } from "../api";
 import NewsList from "../components/NewsList";
-import { SkeletonBlock } from "../components/motion";
+import { SkeletonBlock, Tabs, useTabParam } from "../components/motion";
 import Sparkline from "../components/Sparkline";
+import { jobLabel } from "../labels";
 import { ChipRanking, DividendTable } from "../components/TwMarket";
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -19,6 +20,16 @@ const NEWS_TABS = [
   ["industry", "產業趨勢"],
   ["symbol", "個股新聞"],
 ] as const;
+type View = "overview" | "sectors" | "tw" | "dividends" | "news";
+const VIEWS: Array<[View, string]> = [
+  ["overview", "總覽"],
+  ["sectors", "產業輪動"],
+  ["tw", "台股資金"],
+  ["dividends", "除權息"],
+  ["news", "新聞"],
+];
+const VIEW_KEYS = VIEWS.map(([k]) => k);
+const NEWS_PAGE = 20;
 type Horizon = "change_1w" | "change_1m" | "change_3m" | "change_ytd";
 const HORIZONS: Array<[Horizon, string]> = [
   ["change_1w", "1 週"],
@@ -59,7 +70,9 @@ function IndicatorTable({ rows }: { rows: MarketIndicator[] }) {
 
 export default function Market() {
   const [ov, setOv] = useState<MarketOverview | null>(null);
+  const [view, setView] = useTabParam(VIEW_KEYS, "overview");
   const [tab, setTab] = useState<string>("market");
+  const [newsShown, setNewsShown] = useState(NEWS_PAGE);
   const [tags, setTags] = useState<Record<string, string[]>>({});
   const [tag, setTag] = useState("");
   const [q, setQ] = useState("");
@@ -83,6 +96,7 @@ export default function Market() {
   useEffect(loadOverview, []);
 
   useEffect(() => {
+    setNewsShown(NEWS_PAGE);
     api.news({ category: tab, tag: tag || undefined, q: q || undefined, limit: 60 }).then(setNews).catch((e) => setError(e.message));
   }, [tab, tag, q]);
 
@@ -115,101 +129,124 @@ export default function Market() {
       {msg && <p className="info">{msg}</p>}
       {error && <p className="error">{error}</p>}
 
-      {!ov && !error && <SkeletonBlock height={260} />}
-      {ov && ov.highlights.length > 0 && (
-        <ul className="signals stagger">{ov.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
-      )}
-      {ov && ov.indicators.length === 0 && (
-        <p className="muted">還沒有市場資料。按「立即更新」，或等待系統每 30 分鐘自動更新。</p>
-      )}
-
-      <div className="grid2 stagger">
-        {Object.keys(CATEGORY_LABEL)
-          .filter((c) => grouped[c]?.length)
-          .map((c) => (
-            <div key={c}>
-              <h2>{CATEGORY_LABEL[c]}</h2>
-              <IndicatorTable rows={grouped[c]} />
+      <Tabs tabs={VIEWS} value={view} onChange={setView} />
+      <div className="tab-panel" key={view}>
+        {view === "overview" && (
+          <>
+            {!ov && !error && <SkeletonBlock height={260} />}
+            {ov && ov.highlights.length > 0 && (
+              <ul className="signals stagger">{ov.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
+            )}
+            {ov && ov.indicators.length === 0 && (
+              <p className="muted">還沒有市場資料。按「立即更新」，或等待系統每 30 分鐘自動更新。</p>
+            )}
+            <div className="grid2 stagger">
+              {Object.keys(CATEGORY_LABEL)
+                .filter((c) => grouped[c]?.length)
+                .map((c) => (
+                  <div key={c}>
+                    <h2>{CATEGORY_LABEL[c]}</h2>
+                    <IndicatorTable rows={grouped[c]} />
+                  </div>
+                ))}
             </div>
-          ))}
-      </div>
+            {lastRun && (
+              <p className="muted small-text">
+                最近更新：{jobLabel(lastRun.job)} · {lastRun.status === "success" ? "成功" : lastRun.status === "failed" ? "失敗" : "執行中"} ·
+                {" "}{new Date(lastRun.started_at).toLocaleString()} · 新增 {lastRun.items} 筆
+                {lastRun.error && ` · ${lastRun.error.slice(0, 120)}`}
+              </p>
+            )}
+          </>
+        )}
 
-      {sectors.length > 0 && (
-        <>
-          <div className="title-row" style={{ marginTop: "1.5rem" }}>
-            <h2 style={{ margin: 0 }}>產業輪動（美股類股 ETF 報酬）</h2>
-            <div className="spacer" />
-            <div className="segmented">
-              {HORIZONS.map(([h, l]) => (
-                <button key={h} className={h === horizon ? "active" : ""} onClick={() => setHorizon(h)}>{l}</button>
-              ))}
+        {view === "sectors" && (
+          sectors.length === 0 ? <p className="muted">還沒有類股 ETF 的報酬資料。</p> : (
+            <>
+              <div className="title-row" style={{ marginTop: "1.5rem" }}>
+                <h2 style={{ margin: 0 }}>美股類股 ETF 報酬</h2>
+                <div className="spacer" />
+                <div className="segmented">
+                  {HORIZONS.map(([h, l]) => (
+                    <button key={h} className={h === horizon ? "active" : ""} onClick={() => setHorizon(h)}>{l}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="chart">
+                <ResponsiveContainer width="100%" height={Math.max(240, sectors.length * 28)}>
+                  <BarChart data={sectors} layout="vertical" margin={{ left: 20 }}>
+                    <CartesianGrid stroke="var(--grid)" horizontal={false} />
+                    <XAxis type="number" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 12 }} />
+                    <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 12 }} />
+                    <Tooltip formatter={(v) => `${Number(v).toFixed(2)}%`} contentStyle={{ background: "var(--panel)", border: "1px solid var(--border)" }} />
+                    <Bar dataKey="value" name="報酬">
+                      {sectors.map((s) => <Cell key={s.name} fill={s.value >= 0 ? "var(--up)" : "var(--down)"} />)}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <p className="muted small-text">資金輪動到哪些產業：報酬領先的類股通常代表資金流入。</p>
+            </>
+          )
+        )}
+
+        {view === "tw" && (
+          <>
+            {creates.length > 0 || redeems.length > 0 ? (
+              <>
+                <h2>台股 ETF 申贖排行（{(creates[0] ?? redeems[0]).date}）</h2>
+                <div className="grid2">
+                  <FlowTable title="淨申購" rows={creates} />
+                  <FlowTable title="淨買回" rows={redeems} />
+                </div>
+                <p className="muted small-text">依已發行單位數的當日增減換算（1 張 = 1,000 單位），金額 ≈ 張數 × 淨值。資料來源：證交所 MIS。</p>
+              </>
+            ) : (
+              <p className="muted">還沒有 ETF 申贖資料，收盤後爬蟲會抓取。</p>
+            )}
+            <ChipRanking />
+          </>
+        )}
+
+        {view === "dividends" && (
+          dividends.length === 0 ? <p className="muted">近兩週沒有除權息預告。</p> : (
+            <>
+              <h2>近兩週除權息</h2>
+              <DividendTable events={dividends} />
+              <p className="muted small-text">來源：證交所、櫃買中心除權息預告表（含 ETF 收益分配）；現金股利公告前顯示「未公告」。持倉的除權息與預估可領金額在「投資組合」。</p>
+            </>
+          )
+        )}
+
+        {view === "news" && (
+          <>
+            <div className="title-row" style={{ marginTop: "1rem" }}>
+              <div className="segmented">
+                {NEWS_TABS.map(([k, l]) => (
+                  <button key={k} className={k === tab ? "active" : ""} onClick={() => { setTab(k); setTag(""); }}>{l}</button>
+                ))}
+              </div>
+              <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="新聞標籤">
+                <option value="">全部標籤</option>
+                {(tags[tab] ?? []).map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+              <input className="small" placeholder="搜尋標題" aria-label="搜尋新聞標題" onKeyDown={(e) => e.key === "Enter" && setQ((e.target as HTMLInputElement).value.trim())} />
+              {ov?.news_sentiment != null && (
+                <span className="muted" title="近期新聞標題的情緒平均，−1 偏空到 +1 偏多；以關鍵字規則估計，僅供參考">
+                  整體新聞情緒：<b className={tone(ov.news_sentiment)}>{ov.news_sentiment >= 0 ? "+" : ""}{ov.news_sentiment.toFixed(2)}</b>
+                  {" "}（{ov.news_sentiment > 0.1 ? "偏多" : ov.news_sentiment < -0.1 ? "偏空" : "中性"}）
+                </span>
+              )}
             </div>
-          </div>
-          <div className="chart">
-            <ResponsiveContainer width="100%" height={Math.max(240, sectors.length * 28)}>
-              <BarChart data={sectors} layout="vertical" margin={{ left: 20 }}>
-                <CartesianGrid stroke="var(--grid)" horizontal={false} />
-                <XAxis type="number" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 12 }} />
-                <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 12 }} />
-                <Tooltip formatter={(v) => `${Number(v).toFixed(2)}%`} contentStyle={{ background: "var(--panel)", border: "1px solid var(--border)" }} />
-                <Bar dataKey="value" name="報酬">
-                  {sectors.map((s) => <Cell key={s.name} fill={s.value >= 0 ? "var(--up)" : "var(--down)"} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </>
-      )}
-
-      {(creates.length > 0 || redeems.length > 0) && (
-        <>
-          <h2>台股 ETF 申贖排行（{(creates[0] ?? redeems[0]).date}）</h2>
-          <div className="grid2">
-            <FlowTable title="淨申購" rows={creates} />
-            <FlowTable title="淨買回" rows={redeems} />
-          </div>
-          <p className="muted small-text">依已發行單位數的當日增減換算（1 張 = 1,000 單位），金額 ≈ 張數 × 淨值。資料來源：證交所 MIS。</p>
-        </>
-      )}
-
-      <ChipRanking />
-
-      {dividends.length > 0 && (
-        <>
-          <h2>近兩週除權息</h2>
-          <DividendTable events={dividends} />
-          <p className="muted small-text">來源：證交所、櫃買中心除權息預告表（含 ETF 收益分配）；現金股利公告前顯示「未公告」。</p>
-        </>
-      )}
-
-      <h2>新聞與公開資訊</h2>
-      <div className="title-row">
-        <div className="segmented">
-          {NEWS_TABS.map(([k, l]) => (
-            <button key={k} className={k === tab ? "active" : ""} onClick={() => { setTab(k); setTag(""); }}>{l}</button>
-          ))}
-        </div>
-        <select value={tag} onChange={(e) => setTag(e.target.value)}>
-          <option value="">全部標籤</option>
-          {(tags[tab] ?? []).map((t) => <option key={t} value={t}>{t}</option>)}
-        </select>
-        <input className="small" placeholder="搜尋標題" onKeyDown={(e) => e.key === "Enter" && setQ((e.target as HTMLInputElement).value.trim())} />
-        {ov?.news_sentiment != null && (
-          <span className="muted" title="近期新聞標題的情緒平均，−1 偏空到 +1 偏多；以關鍵字規則估計，僅供參考">
-            整體新聞情緒：<b className={tone(ov.news_sentiment)}>{ov.news_sentiment >= 0 ? "+" : ""}{ov.news_sentiment.toFixed(2)}</b>
-            {" "}（{ov.news_sentiment > 0.1 ? "偏多" : ov.news_sentiment < -0.1 ? "偏空" : "中性"}）
-          </span>
+            <NewsList items={news.slice(0, newsShown)} />
+            {news.length > newsShown && (
+              <button className="ghost more-btn" onClick={() => setNewsShown((n) => n + NEWS_PAGE)}>
+                顯示更多（還有 {news.length - newsShown} 則）
+              </button>
+            )}
+          </>
         )}
       </div>
-      <NewsList items={news} />
-
-      {lastRun && (
-        <p className="muted small-text">
-          最近爬蟲：{lastRun.job} · {lastRun.status === "success" ? "成功" : lastRun.status === "failed" ? "失敗" : "執行中"} ·
-          {" "}{new Date(lastRun.started_at).toLocaleString()} · 新增 {lastRun.items} 筆
-          {lastRun.error && ` · ${lastRun.error.slice(0, 120)}`}
-        </p>
-      )}
     </section>
   );
 }

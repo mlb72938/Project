@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type HorizonRisk, type RiskResult, num, pct } from "../../api";
-import { SkeletonBlock } from "../../components/motion";
+import { Segmented, SkeletonBlock } from "../../components/motion";
 
 const TOOLTIP_STYLE = { background: "var(--panel)", border: "1px solid var(--border)" };
 
@@ -24,6 +24,14 @@ const ROWS: Array<[keyof HorizonRisk, string, (v: number | null) => string, stri
   ["worst_day", "最差單日", (v) => pct(v), "", null],
 ];
 
+type Rolling = "vol" | "drawdown" | "sharpe" | "beta";
+const ROLLING_NOTE: Record<Rolling, string> = {
+  vol: "波動越高，價格起伏越劇烈；波動突然升高常出現在急跌或重大消息時。",
+  drawdown: "距離前高的跌幅（水下圖）：越深代表從高點回落越多，回到 0 代表創新高。",
+  sharpe: "每承擔一單位波動獲得的超額報酬；虛線為 1（表現佳的門檻），低於 0 代表報酬不如無風險利率。",
+  beta: "相對基準的敏感度：1 代表與大盤同步，大於 1 漲跌都比大盤劇烈。",
+};
+
 const RR_COLOR: Record<string, string> = { RR1: "var(--c4)", RR2: "var(--c6)", RR3: "var(--c2)", RR4: "var(--c8)", RR5: "var(--up)" };
 
 function bestIndex(rows: HorizonRisk[], key: keyof HorizonRisk, higher: boolean | null) {
@@ -44,6 +52,7 @@ function bestIndex(rows: HorizonRisk[], key: keyof HorizonRisk, higher: boolean 
 export default function RiskTab({ symbol }: { symbol: string }) {
   const [data, setData] = useState<RiskResult | null>(null);
   const [error, setError] = useState("");
+  const [chart, setChart] = useState<Rolling>("vol");
 
   useEffect(() => {
     setData(null);
@@ -111,69 +120,31 @@ export default function RiskTab({ symbol }: { symbol: string }) {
       </div>
       <p className="muted small-text">綠底標示各指標表現最好的期間。期間越短，數字受單一事件影響越大。</p>
 
-      <div className="grid2">
-        <div>
-          <h2>滾動年化波動（{data.window} 日）</h2>
-          <div className="chart">
-            <ResponsiveContainer width="100%" height={220}>
-              <ComposedChart data={rolling} syncId="risk">
-                <CartesianGrid stroke="var(--grid)" />
-                <XAxis dataKey="date" minTickGap={50} tick={{ fontSize: 11 }} />
-                <YAxis width={45} tick={{ fontSize: 11 }} unit="%" />
-                <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => `${Number(v).toFixed(2)}%`} />
-                <Area dataKey="vol" name="年化波動" stroke="var(--c8)" fill="var(--c8)" fillOpacity={0.18} />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-        <div>
-          <h2>回撤（水下圖）</h2>
-          <div className="chart">
-            <ResponsiveContainer width="100%" height={220}>
-              <ComposedChart data={rolling} syncId="risk">
-                <CartesianGrid stroke="var(--grid)" />
-                <XAxis dataKey="date" minTickGap={50} tick={{ fontSize: 11 }} />
-                <YAxis width={45} tick={{ fontSize: 11 }} unit="%" />
-                <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => `${Number(v).toFixed(2)}%`} />
-                <Area dataKey="drawdown" name="回撤" stroke="var(--down)" fill="var(--down)" fillOpacity={0.2} />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-        <div>
-          <h2>滾動夏普值（{data.window} 日）</h2>
-          <div className="chart">
-            <ResponsiveContainer width="100%" height={220}>
-              <ComposedChart data={rolling} syncId="risk">
-                <CartesianGrid stroke="var(--grid)" />
-                <XAxis dataKey="date" minTickGap={50} tick={{ fontSize: 11 }} />
-                <YAxis width={45} tick={{ fontSize: 11 }} />
-                <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => num(Number(v))} />
-                <ReferenceLine y={0} stroke="var(--muted)" />
-                <ReferenceLine y={1} stroke="var(--c4)" strokeDasharray="4 4" />
-                <Line dataKey="sharpe" name="夏普值" stroke="var(--c1)" dot={false} />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-        {data.benchmark && (
-          <div>
-            <h2>滾動 Beta（對 {data.benchmark}）</h2>
-            <div className="chart">
-              <ResponsiveContainer width="100%" height={220}>
-                <ComposedChart data={rolling} syncId="risk">
-                  <CartesianGrid stroke="var(--grid)" />
-                  <XAxis dataKey="date" minTickGap={50} tick={{ fontSize: 11 }} />
-                  <YAxis width={45} tick={{ fontSize: 11 }} />
-                  <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => num(Number(v))} />
-                  <ReferenceLine y={1} stroke="var(--muted)" strokeDasharray="4 4" />
-                  <Line dataKey="beta" name="Beta" stroke="var(--c3)" dot={false} />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        )}
+      <div className="title-row" style={{ marginTop: "1.5rem" }}>
+        <h2 style={{ margin: 0 }}>風險走勢</h2>
+        <div className="spacer" />
+        <Segmented label="滾動指標" value={chart} onChange={setChart}
+          options={[["vol", "年化波動"], ["drawdown", "回撤"], ["sharpe", "夏普值"], ...(data.benchmark ? [["beta", "Beta"] as [Rolling, string]] : [])]} />
       </div>
+      <div className="chart">
+        <ResponsiveContainer width="100%" height={260}>
+          <ComposedChart data={rolling}>
+            <CartesianGrid stroke="var(--grid)" />
+            <XAxis dataKey="date" minTickGap={50} tick={{ fontSize: 11 }} />
+            <YAxis width={45} tick={{ fontSize: 11 }} unit={chart === "vol" || chart === "drawdown" ? "%" : undefined} />
+            <Tooltip contentStyle={TOOLTIP_STYLE}
+              formatter={(v) => (chart === "vol" || chart === "drawdown" ? `${Number(v).toFixed(2)}%` : num(Number(v)))} />
+            {chart === "vol" && <Area dataKey="vol" name="年化波動" stroke="var(--c8)" fill="var(--c8)" fillOpacity={0.18} />}
+            {chart === "drawdown" && <Area dataKey="drawdown" name="回撤" stroke="var(--down)" fill="var(--down)" fillOpacity={0.2} />}
+            {chart === "sharpe" && <ReferenceLine y={0} stroke="var(--muted)" />}
+            {chart === "sharpe" && <ReferenceLine y={1} stroke="var(--c4)" strokeDasharray="4 4" />}
+            {chart === "sharpe" && <Line dataKey="sharpe" name="夏普值" stroke="var(--c1)" dot={false} />}
+            {chart === "beta" && <ReferenceLine y={1} stroke="var(--muted)" strokeDasharray="4 4" />}
+            {chart === "beta" && <Line dataKey="beta" name={`Beta（對 ${data.benchmark}）`} stroke="var(--c3)" dot={false} />}
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      <p className="muted small-text">{chart !== "drawdown" && `以最近 ${data.window} 個交易日滾動計算。`}{ROLLING_NOTE[chart]}</p>
     </>
   );
 }

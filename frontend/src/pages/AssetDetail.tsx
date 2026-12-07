@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, type Analysis, type Period } from "../api";
 import MetricCards from "../components/MetricCards";
 import PeriodPicker from "../components/PeriodPicker";
-import { SkeletonBlock, SkeletonCards, Tabs } from "../components/motion";
+import { SkeletonBlock, SkeletonCards, Tabs, useTabParam } from "../components/motion";
 import { ChipsPanel, isTwSymbol } from "../components/TwMarket";
 import InfoTab from "./asset/InfoTab";
 import RatingTab from "./asset/RatingTab";
@@ -25,7 +25,8 @@ export default function AssetDetail() {
   const [period, setPeriod] = useState<Period>("1y");
   const [benchmark, setBenchmark] = useState("");
   const [data, setData] = useState<Analysis | null>(null);
-  const [tab, setTab] = useState<Tab>("technical");
+  const tabs = isTwSymbol(symbol) ? TW_TABS : TABS;
+  const [tab, setTab] = useTabParam(tabs.map(([k]) => k), "technical");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -47,7 +48,7 @@ export default function AssetDetail() {
       {error && <p className="error">{error}</p>}
       {data ? <MetricCards m={data.metrics} /> : !error && <SkeletonCards count={10} />}
 
-      <Tabs tabs={isTwSymbol(symbol) ? TW_TABS : TABS} value={tab} onChange={setTab} />
+      <Tabs tabs={tabs} value={tab} onChange={setTab} />
       <div className="tab-panel" key={tab}>
         {tab === "technical" && (data ? <TechnicalTab data={data} /> : <SkeletonBlock height={360} />)}
         {tab === "risk" && <RiskTab symbol={symbol} />}

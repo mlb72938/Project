@@ -1,21 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, type AlertItem, type SystemStatus } from "../api";
 import Icon from "../components/Icon";
-import { SkeletonCards } from "../components/motion";
+import { SkeletonCards, Tabs, useTabParam } from "../components/motion";
+import { jobLabel } from "../labels";
 import { APP_SHA, APP_VERSION } from "../version";
 
-const JOB_LABEL: Record<string, string> = {
-  market_overview: "市場概況",
-  market_news: "市場新聞",
-  industry_news: "產業新聞",
-  tw_securities: "台股證券名稱與收盤價",
-  tw_etf_info: "台股 ETF 官方資料與申贖",
-  tw_industry_index: "產業類股指數",
-  etf_holdings: "ETF 持股張數",
-  tw_chips: "三大法人與融資融券",
-  tw_dividends: "除權息預告",
-  rating_calibration: "評分回測（每週）",
-};
 const DATASET_LABEL: Record<string, string> = {
   tw_etf_info: "ETF 官方資料",
   etf_holdings: "ETF 持股張數",
@@ -53,12 +42,8 @@ const RULE_LABEL: Record<string, string> = {
   weights_sum: "權重合計不為 1",
 };
 
-/** symbol_news:2330.TW → 個股新聞（2330.TW） */
-function jobLabel(job: string) {
-  const [base, arg] = job.split(":");
-  if (base === "symbol_news") return `個股新聞（${arg}）`;
-  return JOB_LABEL[job] ?? job;
-}
+type View = "jobs" | "quality" | "alerts";
+const VIEW_KEYS: View[] = ["jobs", "quality", "alerts"];
 
 function ago(iso: string | null) {
   if (!iso) return "—";
@@ -79,6 +64,7 @@ export default function System() {
   const [st, setSt] = useState<SystemStatus | null>(null);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [error, setError] = useState("");
+  const [view, setView] = useTabParam(VIEW_KEYS, "jobs");
 
   const load = () => {
     api.systemStatus().then(setSt).catch((e) => setError(e.message));
@@ -138,73 +124,93 @@ export default function System() {
             </>
           )}
 
-          <h2>爬蟲工作</h2>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>工作</th><th>最近狀態</th><th>最近執行</th><th>最近成功</th><th>錯誤</th></tr></thead>
-              <tbody className="stagger-rows">
-                {st.crawl_jobs.map((j) => (
-                  <tr key={j.job}>
-                    <td>{jobLabel(j.job)}</td>
-                    <td>
-                      <span className={`status-pill ${RUN_STATUS[j.last_status ?? ""]?.[1] ?? "idle"}`}>
-                        {RUN_STATUS[j.last_status ?? ""]?.[0] ?? "尚未執行"}
-                      </span>
-                    </td>
-                    <td>{ago(j.last_run)}</td>
-                    <td>{ago(j.last_success)}</td>
-                    <td className="muted small-text">{j.error || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <Tabs
+            tabs={[
+              ["jobs", "爬蟲工作"],
+              ["quality", st.data_quality.length ? `資料驗證（${st.data_quality.length}）` : "資料驗證"],
+              ["alerts", alerts.length ? `告警紀錄（${alerts.length}）` : "告警紀錄"],
+            ]}
+            value={view}
+            onChange={setView}
+          />
+          <div className="tab-panel" key={view}>
+            {view === "jobs" && (
+              <>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>工作</th><th>最近狀態</th><th>最近執行</th><th>最近成功</th><th>錯誤</th></tr></thead>
+                    <tbody className="stagger-rows">
+                      {st.crawl_jobs.map((j) => (
+                        <tr key={j.job}>
+                          <td>{jobLabel(j.job)}</td>
+                          <td>
+                            <span className={`status-pill ${RUN_STATUS[j.last_status ?? ""]?.[1] ?? "idle"}`}>
+                              {RUN_STATUS[j.last_status ?? ""]?.[0] ?? "尚未執行"}
+                            </span>
+                          </td>
+                          <td>{ago(j.last_run)}</td>
+                          <td>{ago(j.last_success)}</td>
+                          <td className="muted small-text">{j.error || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+            {view === "quality" && (
+              <>
+                <p className="muted small-text">近 24 小時爬到的資料中，未通過驗證規則的項目（最多 30 筆）。「錯誤」的資料不會寫入資料庫。</p>
+                {st.data_quality.length === 0 ? (
+                  <p className="muted">近 24 小時爬到的資料都通過驗證。</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead><tr><th>時間</th><th>資料</th><th>對象</th><th>規則</th><th>嚴重度</th><th>說明</th></tr></thead>
+                      <tbody>
+                        {st.data_quality.map((q, i) => (
+                          <tr key={i}>
+                            <td>{new Date(q.created_at).toLocaleString()}</td>
+                            <td>{DATASET_LABEL[q.dataset] ?? q.dataset}</td>
+                            <td className="mono">{q.subject}</td>
+                            <td title={q.rule}>{RULE_LABEL[q.rule] ?? q.rule}</td>
+                            <td><span className={`sev ${q.severity === "error" ? "critical" : "warning"}`}>{q.severity === "error" ? "錯誤（未寫入）" : "警告"}</span></td>
+                            <td className="muted small-text">{q.message}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
+            {view === "alerts" && (
+              <>
+                <p className="muted small-text">近 7 天收到的告警（含已恢復）。</p>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>時間</th><th>告警</th><th>嚴重度</th><th>狀態</th><th>規則</th></tr></thead>
+                    <tbody>
+                      {alerts.length === 0 && <tr><td colSpan={5} className="muted">近 7 天沒有告警。</td></tr>}
+                      {alerts.map((a) => (
+                        <tr key={a.id}>
+                          <td>{new Date(a.received_at).toLocaleString()}</td>
+                          <td>{a.summary || a.name}</td>
+                          <td><span className={`sev ${a.severity}`}>{SEVERITY_LABEL[a.severity] ?? a.severity}</span></td>
+                          <td>{a.status === "firing" ? "觸發中" : "已恢復"}</td>
+                          <td className="muted small-text mono">{a.name}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="muted small-text">
+                  告警由 Prometheus 依規則判斷（服務無回應、錯誤率或延遲過高、爬蟲停擺、資料驗證失敗、備份過期、主機資源不足等），
+                  經 Alertmanager 送到本系統；在 .env 設定 Discord 或 Telegram 後也會同步推播。
+                </p>
+              </>
+            )}
           </div>
-
-          <h2>資料驗證（近 24 小時）</h2>
-          {st.data_quality.length === 0 ? (
-            <p className="muted">近 24 小時爬到的資料都通過驗證。</p>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>時間</th><th>資料</th><th>對象</th><th>規則</th><th>嚴重度</th><th>說明</th></tr></thead>
-                <tbody>
-                  {st.data_quality.map((q, i) => (
-                    <tr key={i}>
-                      <td>{new Date(q.created_at).toLocaleString()}</td>
-                      <td>{DATASET_LABEL[q.dataset] ?? q.dataset}</td>
-                      <td className="mono">{q.subject}</td>
-                      <td title={q.rule}>{RULE_LABEL[q.rule] ?? q.rule}</td>
-                      <td><span className={`sev ${q.severity === "error" ? "critical" : "warning"}`}>{q.severity === "error" ? "錯誤（未寫入）" : "警告"}</span></td>
-                      <td className="muted small-text">{q.message}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <h2>近 7 天告警紀錄</h2>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>時間</th><th>告警</th><th>嚴重度</th><th>狀態</th><th>規則</th></tr></thead>
-              <tbody>
-                {alerts.length === 0 && <tr><td colSpan={5} className="muted">近 7 天沒有告警。</td></tr>}
-                {alerts.map((a) => (
-                  <tr key={a.id}>
-                    <td>{new Date(a.received_at).toLocaleString()}</td>
-                    <td>{a.summary || a.name}</td>
-                    <td><span className={`sev ${a.severity}`}>{SEVERITY_LABEL[a.severity] ?? a.severity}</span></td>
-                    <td>{a.status === "firing" ? "觸發中" : "已恢復"}</td>
-                    <td className="muted small-text mono">{a.name}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="muted small-text">
-            告警由 Prometheus 依規則判斷（服務無回應、錯誤率或延遲過高、爬蟲停擺、資料驗證失敗、備份過期、主機資源不足等），
-            經 Alertmanager 送到本系統；在 .env 設定 Discord 或 Telegram 後也會同步推播。
-          </p>
         </>
       )}
     </section>

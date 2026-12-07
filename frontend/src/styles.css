@@ -121,6 +121,20 @@ h2 small { font-weight: 400; font-size: 12px; }
 .fade-in { animation: fadeIn var(--dur) ease backwards; }
 .pop-in { animation: popIn var(--dur) var(--ease-out) backwards; }
 .tab-panel { animation: fadeSlideUp var(--dur) var(--ease-out) backwards; margin-top: 1rem; }
+/* 分頁裡的次層切換（如綜合評價的「評分總覽／操作建議／情境與走勢」） */
+.sub-nav-row { display: flex; margin: 1rem 0; }
+.sub-nav button { white-space: nowrap; }
+@media (max-width: 600px) { .sub-nav button { padding: .45rem .6rem; font-size: 14px; } }
+/* 清單分批顯示與分頁 */
+.more-btn { display: block; margin: .75rem auto 0; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: .75rem; }
+/* 活動紀錄：過長的輸入內容先收合 */
+.payload summary { cursor: pointer; color: var(--muted); list-style-position: inside; }
+.payload[open] summary { margin-bottom: .25rem; }
+/* 活動紀錄：手機上欄位保持可讀寬度，改用左右捲動，而不是把路徑擠成一欄幾個字 */
+.activity-table td.when { white-space: nowrap; }
+.activity-table td.path { min-width: 9rem; }
+.activity-table td.input { min-width: 11rem; }
 .dim { opacity: .5; transition: opacity var(--dur); pointer-events: none; }
 
 /* 子元素依序進場（最多 16 個，之後同時出現） */
@@ -205,7 +219,8 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); 
 .gauge-arc { transition: stroke-dashoffset 1.1s var(--ease-out); }
 .gauge-score { font-size: 40px; font-weight: 700; fill: var(--text); font-variant-numeric: tabular-nums; }
 .gauge-label { font-size: 1.25rem; font-weight: 700; margin-top: -.25rem; }
-.factors { display: flex; flex-direction: column; gap: .9rem; }
+/* 面向評分：寬螢幕排成兩欄，避免單欄拉得很長 */
+.factors { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .9rem 1.5rem; align-items: start; }
 .factor.disabled { opacity: .55; }
 .factor-head { display: flex; align-items: center; gap: .5rem; }
 .factor-comment { font-size: 13px; }

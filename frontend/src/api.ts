@@ -714,7 +714,8 @@ export const api = {
     request<ChipRank>(`/api/tw/chips/top${qs({ by, side, days, limit })}`),
   marketDividends: (days = 30) => request<DividendEvent[]>(`/api/tw/dividends?days=${days}`),
   portfolioDividends: () => request<DividendEvent[]>("/api/portfolio/dividends"),
-  myActivity: (method?: string) => request<AuditEntry[]>(`/api/audit/me${qs({ limit: 200, method })}`),
+  myActivity: (params: { method?: string; limit?: number; offset?: number }) =>
+    request<AuditEntry[]>(`/api/audit/me${qs(params)}`),
   overview: () => request<MarketOverview>("/api/market/overview"),
   news: (params: { category?: string; tag?: string; q?: string; limit?: number }) =>
     request<News[]>(`/api/market/news${qs(params)}`),
