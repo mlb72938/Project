@@ -2,6 +2,19 @@
 
 本檔由 [release-please](https://github.com/googleapis/release-please) 依 Conventional Commits 自動產生，請勿手動編輯。
 
+## [1.5.0](https://github.com/mlb72938/Project/compare/v1.4.0...v1.5.0) (2026-12-07)
+
+
+### 新功能
+
+* **https:** trusted Let's Encrypt certificates via DuckDNS DNS-01 for LAN deployments ([#45](https://github.com/mlb72938/Project/issues/45)) ([bc08d79](https://github.com/mlb72938/Project/commit/bc08d7976b28b36c354cf11f6e9e971bc0730d28))
+* **ui:** split long pages into tabs and page long lists ([#48](https://github.com/mlb72938/Project/issues/48)) ([7c65413](https://github.com/mlb72938/Project/commit/7c6541333179c292814e78e54155e15b15b87507))
+
+
+### 錯誤修正
+
+* **ui:** layout and wording pass across pages; count calibration weeks by calendar week ([#46](https://github.com/mlb72938/Project/issues/46)) ([9d7601e](https://github.com/mlb72938/Project/commit/9d7601e7495d280814e09c1b859f312d49d0fa8f))
+
 ## [1.4.0](https://github.com/mlb72938/Project/compare/v1.3.0...v1.4.0) (2026-12-07)
 
 
