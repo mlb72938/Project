@@ -150,6 +150,12 @@ jobs:
           got="$(curl -fsS http://localhost:9090/api/v1/rules | grep -o '"type":"alerting"' | wc -l)"
           echo "alert rules: file=$want loaded=$got"
           test "$want" = "$got"
+      - name: Caddy DuckDNS mode config is valid (custom image with the DNS module)
+        run: |
+          docker compose exec -T \
+            -e SITE_ADDRESS=https://ci-test.duckdns.org -e TLS_MODE=duckdns \
+            -e DUCKDNS_TOKEN=ci-dummy-token -e ACME_EMAIL=ci@example.com caddy \
+            sh -c '. /etc/caddy/env.sh && caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile'
       - name: Daily backup runs and is scraped
         run: |
           for _ in $(seq 1 30); do

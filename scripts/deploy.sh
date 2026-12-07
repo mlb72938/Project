@@ -40,6 +40,8 @@ predeploy_backup() {
 # 否則 pull 失敗（例如 GHCR 未登入）時會沿用本機舊映像繼續，並誤報部署成功。
 up() {
   TAG="$1" "${COMPOSE[@]}" pull --quiet backend frontend || { log "拉取映像 $1 失敗（GHCR 是否已登入？）"; return 1; }
+  # Caddy 映像在本機建置（官方映像加 DuckDNS 模組）；沒有變更時使用快取，幾秒內完成
+  "${COMPOSE[@]}" build --quiet caddy || { log "Caddy 映像建置失敗"; return 1; }
   TAG="$1" "${COMPOSE[@]}" up -d --no-build --remove-orphans --wait --wait-timeout 180 || return 1
 }
 
