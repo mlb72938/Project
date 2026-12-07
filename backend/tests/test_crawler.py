@@ -15,9 +15,18 @@ RSS = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>Feed</title>
 
 class FakeResp:
     content = RSS
+    status_code = 200
+    headers: dict = {}
 
     def raise_for_status(self):
         pass
+
+
+class Resp429(FakeResp):
+    status_code = 429
+
+    def __init__(self, retry_after=None):
+        self.headers = {"Retry-After": retry_after} if retry_after else {}
 
 
 @pytest.fixture()
@@ -76,3 +85,72 @@ def test_expectations(client):
     data = r.json()
     assert data["data_source"] == "demo"
     assert data["data"]["targetMeanPrice"] > 0
+
+
+def test_rate_limited_host_backs_off(monkeypatch):
+    calls = []
+    replies = [Resp429("120"), FakeResp()]
+
+    def get(url, **kw):
+        calls.append(url)
+        return replies.pop(0)
+
+    monkeypatch.setattr(feeds.httpx, "get", get)
+    with pytest.raises(feeds.RateLimited):
+        feeds.fetch_feed("https://news.google.com/rss/search?q=a")
+    assert 60 < feeds.cooldown_remaining("news.google.com") <= 120  # 依 Retry-After
+    # 暫停期間不送出請求（其他主機不受影響）
+    with pytest.raises(feeds.RateLimited, match="暫停中"):
+        feeds.fetch_feed("https://news.google.com/rss/search?q=b")
+    assert len(calls) == 1
+    assert feeds.fetch_feed("https://feeds.finance.yahoo.com/rss")  # 不同主機照常
+    assert feeds.cooldown_remaining("feeds.finance.yahoo.com") == 0
+
+
+def test_backoff_doubles_without_retry_after():
+    assert feeds._limited("h.example", None) == feeds.BACKOFF_START
+    assert feeds._limited("h.example", None) == feeds.BACKOFF_START * 2
+    assert feeds._limited("h.example", "999999") == feeds.BACKOFF_MAX  # 上限 2 小時
+    feeds._ok("h.example")
+    assert feeds.cooldown_remaining("h.example") == 0
+
+
+def test_queries_stop_after_rate_limit(anon, monkeypatch):
+    calls = []
+
+    def get(url, **kw):
+        calls.append(url)
+        return Resp429()
+
+    monkeypatch.setattr(feeds.httpx, "get", get)
+    with SessionLocal() as db:
+        run = jobs.crawl_industry_news(db)
+    assert run.status == "failed" and "429" in run.error
+    assert len(calls) == 1  # 第一個查詢被限流後，其餘 6 個主題不再送出
+
+
+def test_symbol_news_rotation(anon):
+    from datetime import timedelta
+
+    from app.models import Asset, CrawlRun
+
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        assets = [Asset(symbol=f"S{i}", name=f"S{i}") for i in range(15)]
+        db.add_all(assets)
+        # S0 一小時前剛更新、S1 十小時前、S2 兩天前，其餘從未更新
+        for sym, hours in (("S0", 1), ("S1", 10), ("S2", 48)):
+            db.add(
+                CrawlRun(
+                    job=f"symbol_news:{sym}",
+                    status="success",
+                    started_at=now - timedelta(hours=hours),
+                )
+            )
+        db.commit()
+        due = [a.symbol for a in jobs.symbol_news_due(db, assets, now)]
+    # 從未更新的 12 檔優先（取前 10 檔）；S0 一小時前才更新，不在名單內
+    assert due == [f"S{i}" for i in range(3, 13)]
+    with SessionLocal() as db:
+        # 只剩 S0～S2 時：S2（兩天前）先於 S1（十小時前），S0 不需要更新
+        assert [a.symbol for a in jobs.symbol_news_due(db, assets[:3], now)] == ["S2", "S1"]

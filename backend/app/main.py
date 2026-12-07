@@ -9,7 +9,7 @@ from app.audit import AuditMiddleware
 from app.config import get_settings
 from app.database import get_db
 from app.metrics import MetricsMiddleware, metrics_endpoint, setup_metrics
-from app.routers import analysis, assets, audit, auth, etf, market, ops, portfolio
+from app.routers import analysis, assets, audit, auth, etf, market, ops, portfolio, tw
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 settings = get_settings()
@@ -24,7 +24,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-for r in (auth, assets, analysis, portfolio, market, audit, ops, etf):
+for r in (auth, assets, analysis, portfolio, market, audit, ops, etf, tw):
     app.include_router(r.router)
 app.include_router(etf.lookthrough_router)
 

@@ -1,4 +1,4 @@
-"""綜合評價：趨勢、動能、相對強弱、風險、估值、基本面、情緒、產業趨勢加權評分（0~100）。
+"""綜合評價：趨勢、動能、相對強弱、風險、估值、基本面、情緒、產業趨勢、籌碼加權評分（0~100）。
 
 設計原則：
 - 每個面向先轉成 0~100 分，再依權重加權；缺資料的面向（例如 ETF 沒有分析師資料）
@@ -6,6 +6,10 @@
 - 依投資期間（短線 / 中期 / 長期）使用不同權重，給出不同建議。
 - 依產業調整：基本面與估值門檻依產業不同（見 app/services/sector.py 的 SECTOR_PROFILES），
   例如金融業不看負債權益比；另以「產業趨勢」面向反映產業相對大盤的強弱，分數會隨產業輪動變化。
+- 台股個股另有「籌碼」面向（三大法人買賣超占成交量、融資增減）。
+- 回測校準：每週以快取的行情計算各面向分數對未來報酬的排序相關（IC，見 services/calibration.py）。
+  只有樣本足夠且統計顯著（|t| ≥ 2、兩個期間方向一致）的面向才調整權重（0.5～1.5 倍），
+  否則維持原權重，並在畫面上標示「預測力未經驗證、僅供參考」。
 - 產出可執行的參考數字：ATR 停損、1% 風險法則下的部位上限、支撐 / 壓力。
 僅供學習參考，不構成投資建議。
 """
@@ -266,27 +270,57 @@ def industry_factor(trends: list[tuple[float, Trend]] | None) -> Factor:
     return Factor("industry", "產業趨勢", float(score), comment, details)
 
 
-# 不同投資期間的權重
+def chips_factor(summary, volume_20d: float | None) -> Factor:
+    """台股籌碼：近 20 日三大法人淨買超占成交量（70%）、融資餘額變化（30%，散戶融資大增偏負面）。
+
+    summary 為 services.chips.Summary；volume_20d 為近 20 日成交股數合計。
+    """
+    if summary is None or summary.total_lots is None or not volume_20d:
+        return Factor("chips", "籌碼", None, "無籌碼資料")
+    ratio = summary.total_lots * 1000 / volume_20d
+    parts = [(0.7, _lin(ratio, -0.08, 0.08))]
+    details = [
+        f"三大法人近 {summary.days} 日{'買' if summary.total_lots >= 0 else '賣'}超 "
+        f"{abs(summary.total_lots):,.0f} 張（占成交量 {ratio * 100:+.1f}%）"
+    ]
+    if summary.foreign_lots is not None:
+        details.append(
+            f"外資 {summary.foreign_lots:+,.0f} 張、投信 {summary.trust_lots or 0:+,.0f} 張"
+        )
+    for who, n in (("外資", summary.foreign_streak), ("投信", summary.trust_streak)):
+        if abs(n) >= 3:
+            details.append(f"{who}連續 {abs(n)} 日{'買' if n > 0 else '賣'}超")
+    if summary.margin_change_pct is not None:
+        parts.append((0.3, _lin(-summary.margin_change_pct, -0.15, 0.15)))
+        details.append(f"融資餘額近 {summary.days} 日 {summary.margin_change_pct * 100:+.1f}%")
+    score = sum(w * x for w, x in parts) / sum(w for w, _ in parts)
+    comment = "法人偏多" if score >= 60 else "法人偏空" if score <= 40 else "籌碼中性"
+    return Factor("chips", "籌碼", float(score), comment, details)
+
+
+# 不同投資期間的權重（各期間合計 1）
 HORIZON_WEIGHTS = {
     "short": {
         "trend": 0.18,
-        "momentum": 0.32,
+        "momentum": 0.27,
         "relative": 0.13,
         "risk": 0.09,
         "valuation": 0.0,
         "fundamental": 0.0,
-        "sentiment": 0.18,
+        "sentiment": 0.13,
         "industry": 0.10,
+        "chips": 0.10,
     },
     "mid": {
         "trend": 0.18,
-        "momentum": 0.14,
+        "momentum": 0.11,
         "relative": 0.13,
         "risk": 0.14,
         "valuation": 0.14,
         "fundamental": 0.09,
-        "sentiment": 0.08,
+        "sentiment": 0.05,
         "industry": 0.10,
+        "chips": 0.06,
     },
     "long": {
         "trend": 0.09,
@@ -297,6 +331,7 @@ HORIZON_WEIGHTS = {
         "fundamental": 0.28,
         "sentiment": 0.0,
         "industry": 0.05,
+        "chips": 0.0,
     },
 }
 HORIZON_LABEL = {
@@ -306,8 +341,16 @@ HORIZON_LABEL = {
 }
 
 
-def weighted(factors: dict[str, Factor], weights: dict[str, float]) -> tuple[float, dict]:
-    used = {k: w for k, w in weights.items() if w > 0 and factors[k].score is not None}
+def weighted(
+    factors: dict[str, Factor], weights: dict[str, float], mult: dict[str, float] | None = None
+) -> tuple[float, dict]:
+    """加權平均；mult 為回測校準的權重倍數（沒有校準時為 1）"""
+    mult = mult or {}
+    used = {
+        k: w * mult.get(k, 1.0)
+        for k, w in weights.items()
+        if w > 0 and factors[k].score is not None
+    }
     total = sum(used.values())
     if total == 0:
         return 50.0, {}
@@ -536,7 +579,13 @@ def score_history(
         tot = sum(used.values())
         score = sum(fs[k].score * v / tot for k, v in used.items())
         out.append(
-            {"date": close.index[-1], "score": round(score, 1), "close": float(close.iloc[-1])}
+            {
+                "date": close.index[-1],
+                "score": round(score, 1),
+                "close": float(close.iloc[-1]),
+                # 各面向分數（回測校準用）
+                "factors": {k: f.score for k, f in fs.items() if f.score is not None},
+            }
         )
     return out
 
@@ -577,8 +626,12 @@ def build_rating(
     sector: SectorInfo | None = None,
     trends: list[tuple[float, Trend]] | None = None,
     history_key: tuple | None = None,
+    chips: Factor | None = None,
+    calibration: dict | None = None,
 ) -> dict:
+    """calibration 來自 services.calibration.summary()：權重倍數與回測預測力"""
     close = ind["close"]
+    mult = (calibration or {}).get("multipliers") or {}
     prof = profile(sector.key) if sector and sector.key else profile("default")
     sector_label = sector.label if sector and sector.key else ""
     factors = {
@@ -592,14 +645,15 @@ def build_rating(
             fundamental_factor(expectations, prof, sector_label),
             sentiment_factor(news_scores),
             industry_factor(trends),
+            chips or Factor("chips", "籌碼", None, "僅台股個股提供籌碼資料"),
         )
     }
-    overall, weights = weighted(factors, HORIZON_WEIGHTS["mid"])
+    overall, weights = weighted(factors, HORIZON_WEIGHTS["mid"], mult)
     lab, code = label(overall)
 
     horizons = []
     for key in ("short", "mid", "long"):
-        sc, _ = weighted(factors, HORIZON_WEIGHTS[key])
+        sc, _ = weighted(factors, HORIZON_WEIGHTS[key], mult)
         horizons.append(
             {
                 "key": key,
@@ -642,6 +696,8 @@ def build_rating(
                 "weight": round(weights.get(f.key, 0), 3),
                 "comment": f.comment,
                 "details": f.details,
+                "ic": ((calibration or {}).get("factor_ic") or {}).get(f.key),
+                "multiplier": mult.get(f.key, 1.0),
             }
             for f in factors.values()
         ],
@@ -654,6 +710,7 @@ def build_rating(
         "suitability": suitability(risk_profile, vol_1y, plan),
         "checklist": checklist(ind, factors, plan),
         "history": cached_score_history(history_key, ind, bench, risk_free),
+        "calibration": (calibration or {}).get("public"),
         "sector": (
             {
                 "key": sector.key,

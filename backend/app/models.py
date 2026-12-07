@@ -31,6 +31,8 @@ class User(Base):
     risk_profile: Mapped[str] = mapped_column(
         String(20), default="balanced", server_default="balanced"
     )
+    # 投資組合的基準幣別（總值、權重、損益都換算成這個幣別）
+    base_currency: Mapped[str] = mapped_column(String(3), default="TWD", server_default="TWD")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -356,6 +358,66 @@ class DataQualityIssue(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
+
+
+class TwChip(Base):
+    """台股每日籌碼：三大法人買賣超（股數）與融資融券餘額（張）。
+
+    上市來自 TWSE T86 / MI_MARGN（可指定日期，能回補）；上櫃來自 TPEx OpenAPI（只有最新一天）。
+    法人與資券分開公布（資券較晚），尚未公布的欄位為 None，下次爬蟲補上。
+    """
+
+    __tablename__ = "tw_chips"
+
+    code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    date: Mapped[date] = mapped_column(Date, primary_key=True, index=True)
+    market: Mapped[str] = mapped_column(String(8), default="TWSE")
+    foreign_net: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True
+    )  # 外資（含陸資、外資自營商）
+    trust_net: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # 投信
+    dealer_net: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True
+    )  # 自營商（自行買賣＋避險）
+    total_net: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # 三大法人合計
+    margin_balance: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # 融資餘額（張）
+    margin_change: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    short_balance: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # 融券餘額（張）
+    short_change: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+class TwDividendEvent(Base):
+    """台股除權息預告（上市 TWT48U、上櫃 tpex_exright_prepost），含 ETF 收益分配"""
+
+    __tablename__ = "tw_dividend_events"
+
+    code: Mapped[str] = mapped_column(String(12), primary_key=True)
+    ex_date: Mapped[date] = mapped_column(Date, primary_key=True, index=True)
+    kind: Mapped[str] = mapped_column(String(4), primary_key=True)  # 息 / 權 / 權息
+    name: Mapped[str] = mapped_column(String(100), default="")
+    market: Mapped[str] = mapped_column(String(8), default="TWSE")
+    cash_dividend: Mapped[float | None] = mapped_column(
+        Float, nullable=True
+    )  # 每股（單位）現金，未公告為 None
+    stock_dividend: Mapped[float | None] = mapped_column(Float, nullable=True)  # 每股配股（股）
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class RatingCalibration(Base):
+    """評分回測結果（每週重算）：各面向分數與未來報酬的排序相關（IC）"""
+
+    __tablename__ = "rating_calibration"
+
+    factor: Mapped[str] = mapped_column(String(20), primary_key=True)  # trend / ... / score
+    horizon: Mapped[int] = mapped_column(Integer, primary_key=True)  # 未來報酬天數：21 / 63
+    ic: Mapped[float | None] = mapped_column(Float, nullable=True)
+    t_stat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    weeks: Mapped[int] = mapped_column(Integer, default=0)
+    samples: Mapped[int] = mapped_column(Integer, default=0)
+    symbols: Mapped[int] = mapped_column(Integer, default=0)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Alert(Base):

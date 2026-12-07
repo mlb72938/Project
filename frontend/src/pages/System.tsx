@@ -12,11 +12,15 @@ const JOB_LABEL: Record<string, string> = {
   tw_etf_info: "台股 ETF 官方資料與申贖",
   tw_industry_index: "產業類股指數",
   etf_holdings: "ETF 持股張數",
+  tw_chips: "三大法人與融資融券",
+  tw_dividends: "除權息預告",
+  rating_calibration: "評分回測（每週）",
 };
 const DATASET_LABEL: Record<string, string> = {
   tw_etf_info: "ETF 官方資料",
   etf_holdings: "ETF 持股張數",
   rating: "綜合評價",
+  tw_chips: "三大法人與融資融券",
 };
 
 function ago(iso: string | null) {

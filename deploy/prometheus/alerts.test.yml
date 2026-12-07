@@ -69,3 +69,36 @@ tests:
             exp_annotations:
               summary: "etf_holdings 資料驗證失敗 2 次（近 24 小時）"
               description: "爬到的資料未通過驗證，已保留舊資料。到「系統狀態」頁查看原因，常見是來源網站改版。"
+
+  # 備份：時間戳記停在 0（time() 從 0 開始），26 小時後觸發，再等 15 分鐘
+  - interval: 1m
+    input_series:
+      - series: 'finapp_backup_last_success_timestamp_seconds{kind="daily", job="node", instance="node-exporter:9100"}'
+        values: "0x1700"
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: BackupStale
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: BackupStale
+        exp_alerts:
+          - exp_labels: { severity: critical, kind: daily, job: node, instance: "node-exporter:9100" }
+            exp_annotations:
+              summary: "資料庫超過 26 小時沒有成功備份"
+              description: "最新的每日備份已經 1d 3h 0m 0s。檢查 docker compose logs backup 與磁碟空間。"
+      - eval_time: 3h
+        alertname: BackupMissing
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="node", instance="node-exporter:9100"}'
+        values: "1x200"
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: BackupMissing
+        exp_alerts:
+          - exp_labels: { severity: warning, kind: daily }
+            exp_annotations:
+              summary: "找不到資料庫備份指標"
+              description: "backup 服務可能沒有啟動，或備份目錄沒有掛載到 node-exporter（backups/metrics）。"

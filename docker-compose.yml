@@ -137,6 +137,30 @@ services:
     logging: *logging
 
   # ------------------------------------------------------------- 監控與告警
+  # 每日備份資料庫到 ${BACKUP_DIR:-./backups}（部署目錄下），保留 14 份；部署前另外備份一次（scripts/deploy.sh）。
+  # 還原：make restore FILE=backups/daily-xxxx.dump
+  backup:
+    image: postgres:16-alpine   # 與 db 同版本的 pg_dump / pg_restore
+    restart: unless-stopped
+    command: ["sh", "/backup/loop.sh"]   # 映像的 entrypoint 對非 postgres 指令會直接執行；make backup 以 run 覆蓋 command
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-finapp}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-finapp}
+      PGDATABASE: ${POSTGRES_DB:-finapp}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      # 備份檔交給部署使用者（deploy.sh 會帶入 id -u / id -g）
+      BACKUP_UID: ${BACKUP_UID:-1000}
+      BACKUP_GID: ${BACKUP_GID:-1000}
+    volumes:
+      - ./deploy/backup:/backup:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    logging: *logging
+
   prometheus:
     image: prom/prometheus:v2.55.1
     profiles: [monitoring]
@@ -209,10 +233,11 @@ services:
     image: prom/node-exporter:v1.8.2
     profiles: [monitoring]
     restart: unless-stopped
-    command: ["--path.rootfs=/host"]
+    command: ["--path.rootfs=/host", "--collector.textfile.directory=/textfile"]
     pid: host
     volumes:
       - /:/host:ro,rslave
+      - ${BACKUP_DIR:-./backups}/metrics:/textfile:ro   # 備份指標（deploy/backup/metrics.sh 寫入）
     logging: *logging
 
   postgres-exporter:

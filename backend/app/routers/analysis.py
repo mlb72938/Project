@@ -12,7 +12,8 @@ from app.models import NewsArticle, User
 from app.routers.assets import get_asset_or_404
 from app.schemas import AnalysisOut, CompareIn, CompareOut, Period, RatingOut, RiskOut
 from app.security import get_current_user
-from app.services import analytics, prices, rating, risk, sector
+from app.services import analytics, calibration, prices, rating, risk, sector
+from app.services import chips as chips_svc
 from app.services.market_data import PERIOD_DAYS, MarketDataError
 
 logger = logging.getLogger(__name__)
@@ -143,6 +144,13 @@ def overall_rating(
     trends = sector.trends_for(db, asset, info)
     if asset.asset_type in ("etf", "fund") and trends:
         info = sector.SectorInfo("", "依持股產業曝險加權", "holdings")
+    # 籌碼只看台股個股（ETF 的法人買賣多為造市與申贖避險，改看申贖資料）
+    chips_f = None
+    code = sector.tw_code(asset.symbol)
+    if code and asset.asset_type == "stock":
+        chips_f = rating.chips_factor(
+            chips_svc.summary(db, code), float(full["volume"].tail(20).sum())
+        )
     result = rating.build_rating(
         ind,
         get_settings().risk_free_rate,
@@ -160,5 +168,7 @@ def overall_rating(
             bench_sym,
             str(bench.index[-1]) if bench is not None and len(bench) else None,
         ),
+        chips=chips_f,
+        calibration=calibration.summary(db),
     )
     return RatingOut(symbol=asset.symbol, benchmark=bench_sym, **result)

@@ -1,8 +1,9 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { Link } from "react-router-dom";
-import { api, type Lookthrough, type PortfolioSummary, num, pct, tone } from "../api";
+import { api, type DividendEvent, type Lookthrough, type PortfolioSummary, num, pct, tone } from "../api";
 import { AnimatedNumber, GrowBar, SkeletonCards } from "../components/motion";
+import { DividendTable } from "../components/TwMarket";
 
 const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)", "var(--c7)", "var(--c8)"];
 
@@ -13,8 +14,10 @@ export default function Portfolio() {
   const [busy, setBusy] = useState(false);
 
   const [lt, setLt] = useState<Lookthrough | null>(null);
+  const [dividends, setDividends] = useState<DividendEvent[]>([]);
   const load = () => {
     api.lookthrough().then(setLt).catch(() => setLt(null));
+    api.portfolioDividends().then(setDividends).catch(() => setDividends([]));
     return api.portfolio().then(setData).catch((e) => setError(e.message));
   };
   useEffect(() => {
@@ -47,7 +50,7 @@ export default function Portfolio() {
   // 同一商品的多筆持倉合併顯示在圓餅圖
   const pie = Object.entries(
     (data?.holdings ?? []).reduce<Record<string, number>>((acc, h) => {
-      if (h.market_value) acc[h.symbol] = (acc[h.symbol] ?? 0) + h.market_value;
+      if (h.market_value_base) acc[h.symbol] = (acc[h.symbol] ?? 0) + h.market_value_base;
       return acc;
     }, {}),
   ).map(([name, value]) => ({ name, value }));
@@ -70,11 +73,17 @@ export default function Portfolio() {
       {!data && !error && <SkeletonCards count={6} />}
       {data && (
         <>
+          <p className="muted small-text">
+            金額以 <b>{data.base_currency}</b> 計算
+            {Object.keys(data.fx_rates).length > 0 && <>（匯率：{Object.entries(data.fx_rates).map(([c, r]) => `1 ${c} = ${num(r, 4)} ${data.base_currency}`).join("、")}）</>}
+            ，可在「設定」變更基準幣別。成本以目前匯率換算，損益不含匯率變化。
+          </p>
+          {data.missing_fx.length > 0 && <p className="error">查不到 {data.missing_fx.join("、")} 的匯率，這些持倉暫不計入總值與權重。</p>}
           <div className="cards stagger">
             {([
-              ["總成本", data.total_cost, (v: number) => num(v), ""],
-              ["總市值", data.total_value, (v: number) => num(v), ""],
-              ["未實現損益", data.unrealized_pnl, (v: number) => num(v), tone(data.unrealized_pnl)],
+              [`總成本（${data.base_currency}）`, data.total_cost, (v: number) => num(v, 0), ""],
+              [`總市值（${data.base_currency}）`, data.total_value, (v: number) => num(v, 0), ""],
+              ["未實現損益", data.unrealized_pnl, (v: number) => num(v, 0), tone(data.unrealized_pnl)],
               ["報酬率", data.unrealized_pnl_pct, (v: number) => pct(v), tone(data.unrealized_pnl_pct)],
               ["組合年化波動", data.annualized_volatility, (v: number) => pct(v), ""],
               ["組合夏普值", data.sharpe_ratio, (v: number) => num(v), ""],
@@ -89,18 +98,19 @@ export default function Portfolio() {
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>代號</th><th className="r">數量</th><th className="r">成本</th><th className="r">現價</th><th className="r">市值</th><th className="r">損益</th><th className="r">權重</th><th></th></tr>
+                  <tr><th>代號</th><th className="r">數量</th><th className="r">成本</th><th className="r">現價</th><th className="r">市值</th><th className="r">損益</th><th className="r">{data.base_currency} 市值</th><th className="r">權重</th><th></th></tr>
                 </thead>
                 <tbody>
-                  {data.holdings.length === 0 && <tr><td colSpan={8} className="muted">尚無持倉。</td></tr>}
+                  {data.holdings.length === 0 && <tr><td colSpan={9} className="muted">尚無持倉。</td></tr>}
                   {data.holdings.map((h) => (
                     <tr key={h.id}>
-                      <td title={h.note}>{h.symbol}</td>
+                      <td title={h.note}>{h.symbol}<br /><small className="muted">{h.currency}</small></td>
                       <td className="r">{num(h.quantity, 4)}</td>
                       <td className="r">{num(h.avg_cost)}</td>
                       <td className="r">{num(h.last_price)}</td>
                       <td className="r">{num(h.market_value)}</td>
                       <td className={`r ${tone(h.unrealized_pnl)}`}>{num(h.unrealized_pnl)}<br /><small>{pct(h.unrealized_pnl_pct)}</small></td>
+                      <td className="r" title={h.fx_rate != null && h.currency !== data.base_currency ? `匯率 ${num(h.fx_rate, 4)}` : undefined}>{num(h.market_value_base, 0)}</td>
                       <td className="r">{pct(h.weight, 1)}</td>
                       <td><button className="ghost danger" disabled={busy} onClick={() => run(() => api.deleteHolding(h.id))}>刪除</button></td>
                     </tr>
@@ -130,7 +140,7 @@ export default function Portfolio() {
           </p>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>標的</th><th>名稱</th><th className="r">實際市值</th><th className="r">占組合</th><th>來源</th></tr></thead>
+              <thead><tr><th>標的</th><th>名稱</th><th className="r">實際市值（{lt.base_currency}）</th><th className="r">占組合</th><th>來源</th></tr></thead>
               <tbody className="stagger-rows">
                 {lt.exposures.slice(0, 15).map((e) => (
                   <tr key={e.symbol}>
@@ -144,6 +154,21 @@ export default function Portfolio() {
               </tbody>
             </table>
           </div>
+        </>
+      )}
+      {dividends.length > 0 && (
+        <>
+          <h2>除權息行事曆</h2>
+          <p className="muted small-text">
+            持倉與觀察清單中的台股（含 ETF 收益分配），過去 30 天到未來 90 天。
+            預估可領 = 現金股利 × 持有股數（未扣二代健保補充保費與匯費）。
+            {(() => {
+              const total = dividends.filter((d) => d.est_cash && d.ex_date >= new Date().toISOString().slice(0, 10)).reduce((a, d) => a + (d.est_cash ?? 0), 0);
+              return total > 0 ? <> 未來預估合計 <b>{num(total, 0)}</b> 元。</> : null;
+            })()}
+            海外商品沒有官方的除權息預告來源，未列入。
+          </p>
+          <DividendTable events={dividends} mine />
         </>
       )}
     </section>

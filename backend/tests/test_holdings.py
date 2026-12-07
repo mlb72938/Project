@@ -65,6 +65,14 @@ def test_other_issuers():
     kgi = adapters.Kgi().parse("009816", sample("kgi_009816.html"))
     assert kgi.total_units == 15726344000 and kgi.lines[0].shares == 42266000
 
+    # 永豐：只取電腦版表格（手機版每檔一個表格，不重複計入），流通單位數取自基金資產表
+    sp = adapters.Sinopac().parse("00888", sample("sinopac_00888.html"))
+    assert sp.as_of.isoformat() == "2026-12-04" and sp.total_units == 778978000
+    assert [x.code for x in sp.lines] == ["2330", "2303", "3711", "3045", "2891"]
+    assert sp.lines[0].name == "台積電" and sp.lines[0].shares == 3152733
+    # 網站對不存在的代號回傳清單第一檔：代號不符時不採用
+    assert adapters.Sinopac().parse("00930", sample("sinopac_00888.html")) is None
+
 
 def test_table_after_heading_handles_entities():
     page = "<h4>&#x80A1;&#x7968;</h4><table><tr><th>代號</th></tr><tr><td> 2330 </td></tr></table>"
@@ -81,6 +89,8 @@ def test_adapter_registry():
     )
     assert adapters.adapter_for("00878", "國泰投信", "國泰永續高股息") is None
     assert "拒絕" in adapters.unsupported_reason("國泰投信", "國泰永續高股息")
+    assert isinstance(adapters.adapter_for("00888", "永豐投信", "永豐台灣ESG"), adapters.Sinopac)
+    assert "防護" in adapters.unsupported_reason("中國信託投信", "中信關鍵半導體")
     assert adapters.adapter_for("00999", "凱基投信", "凱基某ETF") is None  # 凱基只支援已知代碼
 
 

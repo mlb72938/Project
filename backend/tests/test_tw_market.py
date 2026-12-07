@@ -108,4 +108,7 @@ def test_industry_index_latest_and_backfill(anon, fake_http):
             "20261130"
         ]
         assert tw_market.latest_index_date(db) == date(2026, 12, 4)
+        # 回補範圍約 2 年：還有很多天沒查過，爬蟲每輪都會繼續回補
+        left = tw_market.missing_days(db, date(2026, 12, 6))
+        assert left[0] == date(2026, 11, 27) and len(left) > 450
         assert [c for _, c in tw_market.index_series(db, "半導體類指數")][-1] == 1408.71

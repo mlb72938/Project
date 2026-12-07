@@ -252,3 +252,80 @@ def holders_of(db: Session, stock: str) -> list[dict]:
             }
         )
     return sorted(out, key=lambda r: -r["shares"])
+
+
+def active_etf_codes(db: Session) -> list[str]:
+    """主動式 ETF（代號以 A 結尾，例如 00981A）且投信支援持股張數"""
+    from app.crawler import holdings as crawler_holdings
+
+    codes = db.scalars(select(TwEtfInfo.code).where(TwEtfInfo.code.like("%A")))
+    return sorted(c for c in codes if crawler_holdings.supported(db, c)[0])
+
+
+def active_moves(db: Session, limit: int = 20) -> dict:
+    """主動式 ETF 經理人動向：各檔最新一期相對前一期的「主動」加減碼（已扣除申贖造成的被動增減），
+    跨 ETF 彙整成「幾檔同時加碼／減碼同一檔股票」的排行。
+    """
+    etfs, agg = [], {}
+    snap_codes = db.scalars(
+        select(EtfHoldingSnapshot.code)
+        .where(EtfHoldingSnapshot.code.like("%A"))
+        .group_by(EtfHoldingSnapshot.code)
+    ).all()
+    for code in sorted(snap_codes):
+        v = view(db, code, 1)
+        if v is None or v["base_as_of"] is None:
+            continue
+        info = db.get(TwEtfInfo, code)
+        etfs.append(
+            {
+                "code": code,
+                "name": info.name if info else code,
+                "as_of": v["as_of"],
+                "base_as_of": v["base_as_of"],
+            }
+        )
+        for r in v["rows"]:
+            if r["kind"] != "stock" or r["status"] not in (
+                "new",
+                "increased",
+                "decreased",
+                "removed",
+            ):
+                continue
+            if r["active_lots"] is None or not is_tw_stock(r["code"]):
+                continue
+            a = agg.setdefault(
+                r["code"],
+                {
+                    "code": r["code"],
+                    "symbol": r["symbol"],
+                    "name": r["name"],
+                    "industry": r["industry"],
+                    "buyers": [],
+                    "sellers": [],
+                    "net_lots": 0.0,
+                    "net_amount": 0.0,
+                },
+            )
+            amount = r["active_change"] * r["close"] if r["close"] else None
+            entry = {
+                "etf": code,
+                "etf_name": etfs[-1]["name"],
+                "lots": r["active_lots"],
+                "amount": amount,
+                "status": r["status"],
+            }
+            (a["buyers"] if r["active_lots"] > 0 else a["sellers"]).append(entry)
+            a["net_lots"] += r["active_lots"]
+            a["net_amount"] += amount or 0.0
+    rows = list(agg.values())
+    buys = sorted(
+        (r for r in rows if r["buyers"]),
+        key=lambda r: (-(len(r["buyers"]) - len(r["sellers"])), -r["net_amount"]),
+    )
+    sells = sorted(
+        (r for r in rows if r["sellers"]),
+        key=lambda r: (-(len(r["sellers"]) - len(r["buyers"])), r["net_amount"]),
+    )
+    return {"etfs": etfs, "buys": buys[:limit], "sells": sells[:limit]}

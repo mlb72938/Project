@@ -1,18 +1,72 @@
 """RSS 新聞來源（Google News、Yahoo Finance）。
 
 使用公開 RSS 而非直接解析 HTML：格式穩定、負擔小，也較符合網站使用規範。
+
+請求節流：同一主機至少間隔 NEWS_INTERVAL 秒。回應 429（請求過多）時，該主機暫停
+Retry-After 指定的時間（沒有指定時從 10 分鐘起倍增，最長 2 小時），暫停期間直接略過，
+不再送出請求；成功一次後重設。
 """
 
 import logging
+import threading
+import time
 from datetime import UTC, datetime
-from urllib.parse import quote_plus
+from email.utils import parsedate_to_datetime
+from urllib.parse import quote_plus, urlsplit
 
 import feedparser
 import httpx
 
 from app.config import get_settings
+from app.crawler import http
 
 logger = logging.getLogger(__name__)
+
+NEWS_INTERVAL = 3.0
+BACKOFF_START = 600.0
+BACKOFF_MAX = 7200.0
+_cooldown: dict[str, tuple[float, int]] = {}  # 主機 → (暫停到 monotonic 時間, 連續被限流次數)
+_cooldown_lock = threading.Lock()
+
+
+class RateLimited(Exception):
+    """來源網站要求降低請求頻率（429），暫停期間不送出請求"""
+
+
+def cooldown_remaining(url_or_host: str) -> float:
+    host = urlsplit(url_or_host).hostname or url_or_host
+    with _cooldown_lock:
+        until, _ = _cooldown.get(host, (0.0, 0))
+    return max(0.0, until - time.monotonic())
+
+
+def _retry_after(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        return max(0.0, (parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds())
+    except (TypeError, ValueError):
+        return None
+
+
+def _limited(host: str, retry_after: str | None) -> float:
+    with _cooldown_lock:
+        _, level = _cooldown.get(host, (0.0, 0))
+        wait = _retry_after(retry_after)
+        if wait is None:
+            wait = min(BACKOFF_MAX, BACKOFF_START * 2**level)
+        wait = min(max(wait, 60.0), BACKOFF_MAX)
+        _cooldown[host] = (time.monotonic() + wait, level + 1)
+    return wait
+
+
+def _ok(host: str) -> None:
+    with _cooldown_lock:
+        _cooldown.pop(host, None)
 
 
 def google_news_url(query: str, lang: str = "zh-TW") -> str:
@@ -36,15 +90,27 @@ def _published(entry) -> datetime | None:
 
 
 def fetch_feed(url: str, limit: int = 30) -> list[dict]:
-    """下載並解析 RSS，回傳 [{title, url, source, summary, published_at}]。"""
+    """下載並解析 RSS，回傳 [{title, url, source, summary, published_at}]。
+
+    主機暫停中或回應 429 時拋出 RateLimited。
+    """
     settings = get_settings()
+    host = urlsplit(url).hostname or ""
+    if (left := cooldown_remaining(host)) > 0:
+        raise RateLimited(f"{host} 暫停中（先前回應 429），約 {left / 60:.0f} 分鐘後恢復")
+    http._wait(url, NEWS_INTERVAL)
     resp = httpx.get(
         url,
         headers={"User-Agent": settings.crawler_user_agent},
         timeout=settings.crawl_timeout_seconds,
         follow_redirects=True,
     )
+    if resp.status_code == 429:
+        wait = _limited(host, resp.headers.get("Retry-After"))
+        logger.warning("%s 回應 429，暫停 %.0f 分鐘", host, wait / 60)
+        raise RateLimited(f"{host} 回應 429（請求過多），暫停 {wait / 60:.0f} 分鐘")
     resp.raise_for_status()
+    _ok(host)
     feed = feedparser.parse(resp.content)
     items = []
     for e in feed.entries[:limit]:

@@ -20,6 +20,7 @@ class LoginIn(BaseModel):
 
 
 RiskProfile = Literal["conservative", "balanced", "aggressive"]
+BaseCurrency = Literal["TWD", "USD", "JPY", "EUR", "HKD"]  # 與 services.fx.BASE_CURRENCIES 一致
 
 
 class UserOut(BaseModel):
@@ -29,6 +30,7 @@ class UserOut(BaseModel):
     username: str
     email: str
     risk_profile: str
+    base_currency: str
     created_at: datetime
     last_login_at: datetime | None
 
@@ -36,6 +38,7 @@ class UserOut(BaseModel):
 class UserUpdate(BaseModel):
     email: str | None = Field(default=None, max_length=200)
     risk_profile: RiskProfile | None = None
+    base_currency: BaseCurrency | None = None
 
 
 class TokenOut(BaseModel):
@@ -178,21 +181,31 @@ class HoldingUpdate(BaseModel):
 
 
 class HoldingOut(BaseModel):
+    """價格、市值、成本、損益為商品本身的幣別；*_base 為換算成基準幣別後的金額"""
+
     id: int
     symbol: str
     name: str
     quantity: float
     avg_cost: float
     note: str
+    currency: str
     last_price: float | None
     market_value: float | None
     cost_basis: float
     unrealized_pnl: float | None
     unrealized_pnl_pct: float | None
+    fx_rate: float | None  # 1 單位商品幣別 = 多少基準幣別；查不到匯率時為 None
+    market_value_base: float | None
+    cost_basis_base: float | None
+    unrealized_pnl_base: float | None
     weight: float | None
 
 
 class PortfolioSummary(BaseModel):
+    base_currency: str
+    fx_rates: dict[str, float]  # 例如 {"USD": 32.1}
+    missing_fx: list[str]  # 查不到匯率的幣別（這些持倉不計入總值）
     total_cost: float
     total_value: float
     unrealized_pnl: float
@@ -312,6 +325,19 @@ class RatingFactor(BaseModel):
     weight: float
     comment: str
     details: list[str]
+    ic: float | None = None  # 回測：此面向分數與未來 63 日報酬的跨商品 IC
+    multiplier: float = 1.0  # 回測校準後的權重倍數（未通過顯著性檢定時為 1）
+
+
+class RatingCalibrationOut(BaseModel):
+    computed_at: str
+    symbols: int
+    weeks: int
+    score_ic: dict[str, float | None]
+    score_t: dict[str, float | None]
+    reliable: bool
+    adjusted: dict[str, float]
+    note: str
 
 
 class HorizonAdvice(BaseModel):
@@ -405,6 +431,7 @@ class RatingOut(BaseModel):
     missing: list[str]
     plan: TradePlan
     sector: SectorOut | None = None
+    calibration: RatingCalibrationOut | None = None
     disclaimer: str = "本評價由量化規則自動產生，僅供學習參考，不構成任何投資建議。"
 
 
@@ -444,6 +471,7 @@ class OptimizeOut(BaseModel):
     end: date
     max_weight: float
     risk_free: float
+    base_currency: str
     total_value: float | None
     assets: list[AssetPoint]
     frontier: list[FrontierPoint]
@@ -604,6 +632,7 @@ class Exposure(BaseModel):
 
 
 class LookthroughOut(BaseModel):
+    base_currency: str
     total_value: float
     etf_value: float
     exposures: list[Exposure]
@@ -698,3 +727,103 @@ class EtfHolderOut(BaseModel):
     active_lots: float | None = None
     as_of: date | None = None
     source: str = "yahoo"  # issuer = 投信持股張數；yahoo = 前十大比例
+
+
+# ---------- 台股籌碼與除權息 ----------
+class ChipPoint(BaseModel):
+    date: date
+    foreign_lots: float | None
+    trust_lots: float | None
+    dealer_lots: float | None
+    total_lots: float | None
+    margin_balance: int | None  # 張
+    margin_change: int | None
+    short_balance: int | None
+    short_change: int | None
+
+
+class ChipSummaryOut(BaseModel):
+    as_of: date | None
+    days: int
+    foreign_lots: float | None
+    trust_lots: float | None
+    dealer_lots: float | None
+    total_lots: float | None
+    foreign_5d_lots: float | None
+    trust_5d_lots: float | None
+    foreign_streak: int
+    trust_streak: int
+    margin_balance: int | None
+    margin_change_pct: float | None
+    short_balance: int | None
+    short_margin_ratio: float | None
+
+
+class ChipsOut(BaseModel):
+    code: str
+    summary: ChipSummaryOut | None
+    series: list[ChipPoint]
+
+
+class ChipRankRow(BaseModel):
+    code: str
+    name: str
+    market: str
+    lots: float
+    close: float | None
+    amount: float | None
+
+
+class ChipRankOut(BaseModel):
+    by: str
+    side: str
+    dates: list[date]
+    rows: list[ChipRankRow]
+
+
+class DividendEventOut(BaseModel):
+    code: str
+    symbol: str
+    name: str
+    market: str
+    ex_date: date
+    kind: str
+    cash_dividend: float | None
+    stock_dividend: float | None
+    # 投資組合：持有數量與預估可領金額（現金股利 × 持有股數，台幣）
+    quantity: float | None = None
+    est_cash: float | None = None
+    source: str = ""  # holding / watchlist
+
+
+# ---------- 主動式 ETF 經理人動向 ----------
+class ActiveMoveEntry(BaseModel):
+    etf: str
+    etf_name: str
+    lots: float  # 主動加減碼張數（已扣除申贖造成的被動增減）
+    amount: float | None
+    status: str  # new / increased / decreased / removed
+
+
+class ActiveMoveRow(BaseModel):
+    code: str
+    symbol: str
+    name: str
+    industry: str
+    buyers: list[ActiveMoveEntry]
+    sellers: list[ActiveMoveEntry]
+    net_lots: float
+    net_amount: float
+
+
+class ActiveEtfPeriod(BaseModel):
+    code: str
+    name: str
+    as_of: date
+    base_as_of: date
+
+
+class ActiveMovesOut(BaseModel):
+    etfs: list[ActiveEtfPeriod]
+    buys: list[ActiveMoveRow]
+    sells: list[ActiveMoveRow]

@@ -98,15 +98,24 @@ export interface Holding {
   quantity: number;
   avg_cost: number;
   note: string;
+  /** 價格、市值、成本、損益都是這個幣別；*_base 是換算成基準幣別後的金額 */
+  currency: string;
   last_price: number | null;
   market_value: number | null;
   cost_basis: number;
   unrealized_pnl: number | null;
   unrealized_pnl_pct: number | null;
+  fx_rate: number | null;
+  market_value_base: number | null;
+  cost_basis_base: number | null;
+  unrealized_pnl_base: number | null;
   weight: number | null;
 }
 
 export interface PortfolioSummary {
+  base_currency: string;
+  fx_rates: Record<string, number>;
+  missing_fx: string[];
   total_cost: number;
   total_value: number;
   unrealized_pnl: number;
@@ -117,12 +126,14 @@ export interface PortfolioSummary {
 }
 
 export type RiskProfile = "conservative" | "balanced" | "aggressive";
+export type BaseCurrency = "TWD" | "USD" | "JPY" | "EUR" | "HKD";
 
 export interface User {
   id: number;
   username: string;
   email: string;
   risk_profile: RiskProfile;
+  base_currency: BaseCurrency;
   created_at: string;
   last_login_at: string | null;
 }
@@ -324,8 +335,11 @@ export interface RatingResult {
   score: number;
   rating: string;
   rating_code: "strong_bull" | "bull" | "neutral" | "bear" | "strong_bear";
-  factors: Array<{ key: string; name: string; score: number | null; weight: number; comment: string; details: string[] }>;
+  /** ic：回測中此面向分數與未來 63 日報酬的跨商品 IC；multiplier：回測校準後的權重倍數 */
+  factors: Array<{ key: string; name: string; score: number | null; weight: number; comment: string; details: string[]; ic: number | null; multiplier: number }>;
   horizons: Array<{ key: string; label: string; score: number; rating: string; advice: string }>;
+  /** 每週回測：沒有資料時為 null（尚未回測，評分僅供參考） */
+  calibration: RatingCalibration | null;
   strengths: string[];
   risks: string[];
   missing: string[];
@@ -370,6 +384,7 @@ export interface OptimizeResult {
   end: string;
   max_weight: number;
   risk_free: number;
+  base_currency: string;
   total_value: number | null;
   assets: Array<FrontierPoint & { symbol: string }>;
   frontier: FrontierPoint[];
@@ -574,7 +589,92 @@ export interface EtfCompare {
   correlation: Record<string, Record<string, number>>;
 }
 
+export interface RatingCalibration {
+  computed_at: string;
+  symbols: number;
+  weeks: number;
+  score_ic: Record<string, number | null>;
+  score_t: Record<string, number | null>;
+  reliable: boolean;
+  adjusted: Record<string, number>;
+  note: string;
+}
+
+export interface ChipPoint {
+  date: string;
+  foreign_lots: number | null;
+  trust_lots: number | null;
+  dealer_lots: number | null;
+  total_lots: number | null;
+  margin_balance: number | null;
+  margin_change: number | null;
+  short_balance: number | null;
+  short_change: number | null;
+}
+
+export interface Chips {
+  code: string;
+  summary: {
+    as_of: string | null;
+    days: number;
+    foreign_lots: number | null;
+    trust_lots: number | null;
+    dealer_lots: number | null;
+    total_lots: number | null;
+    foreign_5d_lots: number | null;
+    trust_5d_lots: number | null;
+    foreign_streak: number;
+    trust_streak: number;
+    margin_balance: number | null;
+    margin_change_pct: number | null;
+    short_balance: number | null;
+    short_margin_ratio: number | null;
+  } | null;
+  series: ChipPoint[];
+}
+
+export type ChipInvestor = "foreign" | "trust" | "dealer" | "total";
+
+export interface ChipRank {
+  by: ChipInvestor;
+  side: "buy" | "sell";
+  dates: string[];
+  rows: Array<{ code: string; name: string; market: string; lots: number; close: number | null; amount: number | null }>;
+}
+
+export interface DividendEvent {
+  code: string;
+  symbol: string;
+  name: string;
+  market: string;
+  ex_date: string;
+  kind: string;
+  cash_dividend: number | null;
+  stock_dividend: number | null;
+  quantity: number | null;
+  est_cash: number | null;
+  source: string;
+}
+
+export interface ActiveMoveEntry { etf: string; etf_name: string; lots: number; amount: number | null; status: string }
+export interface ActiveMoveRow {
+  code: string;
+  symbol: string;
+  name: string;
+  industry: string;
+  buyers: ActiveMoveEntry[];
+  sellers: ActiveMoveEntry[];
+  net_lots: number;
+  net_amount: number;
+}
+export interface ActiveMoves {
+  etfs: Array<{ code: string; name: string; as_of: string; base_as_of: string }>;
+  buys: ActiveMoveRow[];
+  sells: ActiveMoveRow[];
+}
+
 export interface Lookthrough {
+  base_currency: string;
   total_value: number;
   etf_value: number;
   exposures: Array<{ symbol: string; name: string; value: number; weight: number; via: Record<string, number> }>;
@@ -594,7 +694,7 @@ export const api = {
   login: (username: string, password: string) =>
     request<TokenOut>("/api/auth/login", json("POST", { username, password })),
   me: () => request<User>("/api/auth/me"),
-  updateMe: (patch: Partial<Pick<User, "email" | "risk_profile">>) => request<User>("/api/auth/me", json("PATCH", patch)),
+  updateMe: (patch: Partial<Pick<User, "email" | "risk_profile" | "base_currency">>) => request<User>("/api/auth/me", json("PATCH", patch)),
   version: () => request<VersionInfo>("/api/version"),
   systemStatus: () => request<SystemStatus>("/api/ops/status"),
   alerts: (days = 7) => request<AlertItem[]>(`/api/ops/alerts?days=${days}`),
@@ -607,7 +707,13 @@ export const api = {
   etfFlows: (symbol: string, days = 60) => request<EtfFlows>(`/api/etf/${encodeURIComponent(symbol)}/flows?days=${days}`),
   etfFlowsTop: (side: "create" | "redeem", limit = 10) =>
     request<EtfFlowRank[]>(`/api/etf/flows/top${qs({ side, limit })}`),
+  etfActiveMoves: (limit = 20) => request<ActiveMoves>(`/api/etf/active-moves?limit=${limit}`),
   lookthrough: () => request<Lookthrough>("/api/portfolio/lookthrough"),
+  chips: (symbol: string, days = 60) => request<Chips>(`/api/tw/chips/${encodeURIComponent(symbol)}?days=${days}`),
+  chipsTop: (by: ChipInvestor, side: "buy" | "sell", days = 1, limit = 15) =>
+    request<ChipRank>(`/api/tw/chips/top${qs({ by, side, days, limit })}`),
+  marketDividends: (days = 30) => request<DividendEvent[]>(`/api/tw/dividends?days=${days}`),
+  portfolioDividends: () => request<DividendEvent[]>("/api/portfolio/dividends"),
   myActivity: (method?: string) => request<AuditEntry[]>(`/api/audit/me${qs({ limit: 200, method })}`),
   overview: () => request<MarketOverview>("/api/market/overview"),
   news: (params: { category?: string; tag?: string; q?: string; limit?: number }) =>

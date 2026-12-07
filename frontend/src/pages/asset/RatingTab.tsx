@@ -44,6 +44,7 @@ export default function RatingTab({ symbol }: { symbol: string }) {
         <div className="panel center">
           <ScoreGauge score={data.score} label={data.rating} tone={TONE[data.rating_code]} />
           <p className="muted small-text">綜合評分（中期權重）</p>
+          {!data.calibration?.reliable && <span className="badge">預測力未經驗證・僅供參考</span>}
         </div>
         <div className="panel">
           <h3>各面向評分</h3>
@@ -59,6 +60,10 @@ export default function RatingTab({ symbol }: { symbol: string }) {
                 <div className="factor-head">
                   <b>{f.name}</b>
                   <span className="muted">{f.score == null ? "未納入" : `權重 ${(f.weight * 100).toFixed(0)}%`}</span>
+                  {f.multiplier !== 1 && (
+                    <span className="badge" title="回測顯著，依 IC 調整權重">回測 ×{f.multiplier.toFixed(2)}</span>
+                  )}
+                  {f.ic != null && <span className="muted small-text" title="回測：此面向分數與未來 3 個月報酬的排序相關（跨商品平均）">IC {f.ic >= 0 ? "+" : ""}{f.ic.toFixed(2)}</span>}
                   <span className="spacer" />
                   <b style={{ color: f.score == null ? undefined : scoreColor(f.score) }}>
                     {f.score == null ? "—" : f.score.toFixed(0)}
@@ -74,6 +79,8 @@ export default function RatingTab({ symbol }: { symbol: string }) {
           </div>
         </div>
       </div>
+
+      <Calibration c={data.calibration} />
 
       <div className="grid2" style={{ marginTop: "1rem" }}>
         <div className="panel">
@@ -206,5 +213,31 @@ export default function RatingTab({ symbol }: { symbol: string }) {
       )}
       <p className="disclaimer">{data.disclaimer}</p>
     </>
+  );
+}
+
+const FACTOR_NAME: Record<string, string> = { trend: "趨勢", momentum: "動能", relative: "相對強弱", risk: "風險", industry: "產業趨勢" };
+
+/** 回測校準：分數對未來報酬有沒有預測力（每週重算） */
+function Calibration({ c }: { c: RatingResult["calibration"] }) {
+  if (!c) {
+    return (
+      <div className="calibration">
+        <b>預測力未經驗證</b>：系統每週會用快取的行情回測各面向分數與未來報酬的關係，目前還沒有回測結果。評分僅供參考。
+      </div>
+    );
+  }
+  const fmt = (v: number | null | undefined, d = 3) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(d)}`);
+  const adjusted = Object.entries(c.adjusted);
+  return (
+    <div className={`calibration ${c.reliable ? "ok" : ""}`}>
+      <b>{c.reliable ? "回測有預測力" : "預測力未經驗證"}</b>：{c.note}
+      <div className="muted small-text">
+        技術面分數與未來 1 個月報酬 IC {fmt(c.score_ic["21"])}（t = {fmt(c.score_t["21"], 1)}）、3 個月 IC {fmt(c.score_ic["63"])}（t = {fmt(c.score_t["63"], 1)}）；
+        {c.symbols} 檔商品、{c.weeks} 週，{new Date(c.computed_at).toLocaleDateString()} 計算。
+        IC 是分數排名與報酬排名的相關係數，0 代表沒有關係、0.05 以上就算有用；|t| ≥ 2 才視為統計顯著。
+        {adjusted.length > 0 ? ` 已依回測調整權重：${adjusted.map(([k, v]) => `${FACTOR_NAME[k] ?? k} ×${v}`).join("、")}。` : " 沒有面向通過顯著性檢定，權重維持原設定。"}
+      </div>
+    </div>
   );
 }
