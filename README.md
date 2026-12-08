@@ -482,6 +482,8 @@ cd backend && uv run python -m app.tools.rating_backtest --weeks 104
 
 ## DevOps 流程
 
+設計決策、事故與修正、資料回補狀態記錄在 [docs/DEVLOG.md](docs/DEVLOG.md)（開發者日誌），每個 PR 在同一個 PR 裡補一筆。
+
 | 工作流程 | 觸發 | 內容 |
 |---|---|---|
 | [ci.yml](.github/workflows/ci.yml) | push、PR | 後端 ruff、Alembic 檢查、pytest on PostgreSQL；前端 tsc 與 build；**infra**：compose、promtool（設定與告警規則測試）、amtool、caddy validate、Grafana JSON、shellcheck；**整套系統冒煙測試**：經 HTTPS 註冊與分析、Prometheus 有抓到後端、送出測試告警並確認後端有收到、Grafana 可用 |
