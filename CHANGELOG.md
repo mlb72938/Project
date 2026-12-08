@@ -2,6 +2,13 @@
 
 本檔由 [release-please](https://github.com/googleapis/release-please) 依 Conventional Commits 自動產生，請勿手動編輯。
 
+## [1.5.1](https://github.com/mlb72938/Project/compare/v1.5.0...v1.5.1) (2026-12-08)
+
+
+### 文件
+
+* add developer log and PR template ([#49](https://github.com/mlb72938/Project/issues/49)) ([59851a9](https://github.com/mlb72938/Project/commit/59851a976e97720cc13fb9f5f3148584be151256))
+
 ## [1.5.0](https://github.com/mlb72938/Project/compare/v1.4.0...v1.5.0) (2026-12-07)
 
 
