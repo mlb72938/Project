@@ -35,7 +35,22 @@ LABELED = [
     ("Company to hold annual meeting next week", 0),
     ("The enterprise announced a new CEO", 0),  # enterprise 不是 rise
     ("Shareholders gather again in Taipei", 0),  # again 不是 gain
+    # 日文（Google News 日本版）
+    ("日経平均は続伸、半導体株が上昇", 1),
+    ("トヨタ、通期業績を上方修正 最高益更新へ", 1),
+    ("ソニーG、格上げで急伸", 1),
+    ("日経平均は反発、米ハイテク株高や円安が支え", 1),
+    ("東証大引け 日経平均は反落 657円安、キオクシアが大幅安", -1),
+    ("アドバンテスト反落、NVIDIA5日続落で売り優勢", -1),
+    ("日経平均657円安で反落、AI半導体巡る中国懸念が相場の重石に", -1),
+    ("景気は回復せず 個人消費が伸び悩む", -1),
+    ("株主総会を来週開催", 0),
 ]
+
+
+def test_japanese_dictionary_does_not_overlap_chinese():
+    """同一個詞在兩個字典都有會被計分兩次"""
+    assert not set(sentiment.JA) & set(sentiment.ZH)
 
 
 def sign(x: float) -> int:

@@ -154,3 +154,24 @@ def test_symbol_news_rotation(anon):
     with SessionLocal() as db:
         # 只剩 S0～S2 時：S2（兩天前）先於 S1（十小時前），S0 不需要更新
         assert [a.symbol for a in jobs.symbol_news_due(db, assets[:3], now)] == ["S2", "S1"]
+
+
+def test_japanese_news_queries(anon, monkeypatch):
+    """日股新聞與東證個股用 Google News 日本版（hl=ja），其他維持台灣繁中"""
+    calls = []
+
+    def get(url, **kw):
+        calls.append(url)
+        return FakeResp()
+
+    monkeypatch.setattr(feeds.httpx, "get", get)
+    assert feeds.google_news_url("x", "ja").endswith("&hl=ja&gl=JP&ceid=JP:ja")
+    assert "ceid=TW:zh-Hant" in feeds.google_news_url("x")
+    with SessionLocal() as db:
+        assert jobs.crawl_market_news(db).status == "success"
+        assert jobs.crawl_symbol_news(db, "7203.T", "Toyota Motor").status == "success"
+        assert jobs.crawl_symbol_news(db, "2330.TW", "台積電").status == "success"
+    google = [u for u in calls if "news.google.com" in u]
+    assert sum("ceid=JP:ja" in u for u in google) == 2  # 日股 + 7203.T
+    assert any("7203" in u and "ceid=JP:ja" in u for u in google)
+    assert any("ceid=TW:zh-Hant" in u and "%E5%8F%B0%E7%A9%8D%E9%9B%BB" in u for u in google)
