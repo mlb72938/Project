@@ -6,6 +6,19 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.5.2](https://github.com/mlb72938/Project/compare/v1.5.1...v1.5.2) (2026-12-09)
+
+
+### 錯誤修正
+
+* explain every error in Chinese instead of showing only a status code ([#54](https://github.com/mlb72938/Project/issues/54)) ([03b69f8](https://github.com/mlb72938/Project/commit/03b69f876003f085f0af301917cbfe95b6226e83))
+* **ui:** replace the violet accent with magenta so it no longer looks like blue ([#53](https://github.com/mlb72938/Project/issues/53)) ([9b3cb0f](https://github.com/mlb72938/Project/commit/9b3cb0f0457a1ace781374677389b180a5b75f84))
+
+
+### 文件
+
+* add a Chinese summary to every CHANGELOG release ([#51](https://github.com/mlb72938/Project/issues/51)) ([c1918e6](https://github.com/mlb72938/Project/commit/c1918e69aaddcb273bd4c3654ef8fbc13e746d95))
+
 ## [1.5.1](https://github.com/mlb72938/Project/compare/v1.5.0...v1.5.1) (2026-12-08)
 
 新增開發者日誌 [docs/DEVLOG.md](docs/DEVLOG.md)，記錄每個 PR 背後的設計決策、遇到的事故與修正，以及部署與資料的狀態，並從專案建立（11/17）起補齊歷史。PR 範本加上「已更新開發者日誌」的檢查項。
