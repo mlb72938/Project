@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from app import alerts as alert_svc
 from app.config import get_settings
 from app.database import get_db
-from app.errors import humanize
 from app.i18n import tr
 from app.metrics import DAILY_JOBS, FREQUENT_JOBS
 from app.models import Alert, CrawlRun, DataQualityIssue, User
@@ -52,7 +51,7 @@ def system_status(_: User = Depends(get_current_user), db: Session = Depends(get
                 "last_status": last.status if last else None,
                 "last_run": last.started_at if last else None,
                 "last_success": last_ok,
-                "error": (humanize(last.error)[:300] if last and last.status == "failed" else ""),
+                "error": (last.error if last and last.status == "failed" else ""),
             }
         )
     firing = db.scalars(

@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from app.i18n import tk
 from app.models import DataQualityIssue
 
 ERROR, WARNING = "error", "warning"
@@ -56,13 +57,13 @@ def record(db: Session, issues: list[Issue]) -> None:
 def check_name(dataset: str, code: str, name: str) -> list[Issue]:
     out = []
     if not name:
-        out.append(Issue(dataset, "name_missing", WARNING, code, "沒有名稱"))
+        out.append(Issue(dataset, "name_missing", WARNING, code, tk("沒有名稱")))
     elif any(a in name for a in NAME_ARTIFACTS):
-        out.append(Issue(dataset, "name_not_clean", WARNING, code, f"名稱含未清理的字元：{name}"))
+        msg = tk("名稱含未清理的字元：{name}").format(name=name)
+        out.append(Issue(dataset, "name_not_clean", WARNING, code, msg))
     elif len(name) > 24:
-        out.append(
-            Issue(dataset, "name_too_long", WARNING, code, f"名稱過長（可能是法定全名）：{name}")
-        )
+        msg = tk("名稱過長（可能是法定全名）：{name}").format(name=name)
+        out.append(Issue(dataset, "name_too_long", WARNING, code, msg))
     return out
 
 
@@ -83,13 +84,13 @@ def check_tw_etf(
         # 只出現在基本資料、不在 MIS 的 ETF（尚未掛牌或已下市）：沒有單位數是正常的，不記錄申贖
         return out
     if units <= 0:
-        out.append(Issue(ds, "units_invalid", ERROR, code, f"已發行單位數不合理：{units}"))
+        msg = tk("已發行單位數不合理：{n}").format(n=units)
+        out.append(Issue(ds, "units_invalid", ERROR, code, msg))
         return out
     change = row.get("units_change")
     if change is not None and change % 1000:
-        out.append(
-            Issue(ds, "units_change_not_lot", WARNING, code, f"申贖單位數不是整張：{change}")
-        )
+        msg = tk("申贖單位數不是整張：{n}").format(n=change)
+        out.append(Issue(ds, "units_change_not_lot", WARNING, code, msg))
     if change is not None and prev_units is not None and not gap:
         diff = units - prev_units
         if abs(diff - change) > 0.5:
@@ -99,15 +100,19 @@ def check_tw_etf(
                     "units_change_mismatch",
                     WARNING,
                     code,
-                    f"官方增減 {change:,.0f} 與單位數差額 {diff:,.0f} 不符",
+                    tk("官方增減 {change} 與單位數差額 {diff} 不符").format(
+                        change=f"{change:,.0f}", diff=f"{diff:,.0f}"
+                    ),
                 )
             )
     prem = row.get("premium_pct")
     if prem is not None and abs(prem) > 5:
-        out.append(Issue(ds, "premium_extreme", WARNING, code, f"折溢價 {prem:+.2f}%"))
+        msg = tk("折溢價 {pct}").format(pct=f"{prem:+.2f}%")
+        out.append(Issue(ds, "premium_extreme", WARNING, code, msg))
     qd = row.get("quote_date")
     if qd and (today - qd).days > STALE_DAYS:
-        out.append(Issue(ds, "stale", WARNING, code, f"資料日期 {qd} 已超過 {STALE_DAYS} 天"))
+        msg = tk("資料日期 {date} 已超過 {days} 天").format(date=qd, days=STALE_DAYS)
+        out.append(Issue(ds, "stale", WARNING, code, msg))
     return out
 
 
@@ -128,12 +133,12 @@ def check_holdings(
     ds = "etf_holdings"
     out: list[Issue] = []
     if not lines:
-        return [Issue(ds, "empty", ERROR, code, "投信回傳的持股是空的")]
+        return [Issue(ds, "empty", ERROR, code, tk("投信回傳的持股是空的"))]
     codes = [x["code"] for x in lines]
     if len(codes) != len(set(codes)):
-        out.append(Issue(ds, "duplicate_code", ERROR, code, "持股代號重複"))
+        out.append(Issue(ds, "duplicate_code", ERROR, code, tk("持股代號重複")))
     if any(x["shares"] < 0 for x in lines):
-        out.append(Issue(ds, "negative_shares", ERROR, code, "持股數為負"))
+        out.append(Issue(ds, "negative_shares", ERROR, code, tk("持股數為負")))
     stocks = sum(1 for x in lines if x["kind"] == "stock")
     if prev_stock_count and prev_stock_count >= 10 and stocks < prev_stock_count * 0.5:
         out.append(
@@ -142,7 +147,9 @@ def check_holdings(
                 "count_drop",
                 ERROR,
                 code,
-                f"持股家數由 {prev_stock_count} 驟減為 {stocks}，可能是網站改版造成解析錯誤",
+                tk("持股家數由 {prev} 驟減為 {n}，可能是網站改版造成解析錯誤").format(
+                    prev=prev_stock_count, n=stocks
+                ),
             )
         )
     if aum and stock_value is not None and stocks:
@@ -154,7 +161,7 @@ def check_holdings(
                     "coverage_high",
                     ERROR,
                     code,
-                    f"持股市值為規模的 {cov:.0%}，股數單位可能錯誤",
+                    tk("持股市值為規模的 {pct}，股數單位可能錯誤").format(pct=f"{cov:.0%}"),
                 )
             )
         elif cov < 0.01:
@@ -164,13 +171,15 @@ def check_holdings(
                     "coverage_low",
                     ERROR,
                     code,
-                    f"持股市值只有規模的 {cov:.2%}，股數單位可能錯誤",
+                    tk("持股市值只有規模的 {pct}，股數單位可能錯誤").format(pct=f"{cov:.2%}"),
                 )
             )
         elif cov < 0.5 and not leveraged:
-            out.append(Issue(ds, "coverage_partial", WARNING, code, f"持股市值為規模的 {cov:.0%}"))
+            msg = tk("持股市值為規模的 {pct}").format(pct=f"{cov:.0%}")
+            out.append(Issue(ds, "coverage_partial", WARNING, code, msg))
     if (today - as_of).days > STALE_DAYS:
-        out.append(Issue(ds, "stale", WARNING, code, f"持股日期 {as_of} 已超過 {STALE_DAYS} 天"))
+        msg = tk("持股日期 {date} 已超過 {days} 天").format(date=as_of, days=STALE_DAYS)
+        out.append(Issue(ds, "stale", WARNING, code, msg))
     return out
 
 
@@ -181,11 +190,16 @@ def check_rating(symbol: str, result: dict) -> list[Issue]:
     ds = "rating"
     out = []
     if not 0 <= result["score"] <= 100:
-        out.append(Issue(ds, "score_range", ERROR, symbol, f"總分 {result['score']} 超出 0～100"))
+        msg = tk("總分 {score} 超出 0～100").format(score=result["score"])
+        out.append(Issue(ds, "score_range", ERROR, symbol, msg))
     for f in result["factors"]:
         if f["score"] is not None and not 0 <= f["score"] <= 100:
-            out.append(Issue(ds, "factor_range", ERROR, symbol, f"{f['name']} 分數 {f['score']}"))
+            msg = tk("{factor} 分數 {score}").format(
+                factor=f.get("key") or f["name"], score=f["score"]
+            )
+            out.append(Issue(ds, "factor_range", ERROR, symbol, msg))
     total = sum(f["weight"] for f in result["factors"])
     if result["factors"] and any(f["weight"] for f in result["factors"]) and abs(total - 1) > 0.01:
-        out.append(Issue(ds, "weights_sum", ERROR, symbol, f"權重合計 {total:.3f}"))
+        msg = tk("權重合計 {total}").format(total=f"{total:.3f}")
+        out.append(Issue(ds, "weights_sum", ERROR, symbol, msg))
     return out

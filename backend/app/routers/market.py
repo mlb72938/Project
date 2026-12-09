@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.crawler import jobs, market
 from app.database import SessionLocal, get_db
 from app.errors import describe
-from app.i18n import tr
+from app.i18n import tk, tr
 from app.models import CrawlRun, MarketIndicator, NewsArticle
 from app.schemas import CrawlRunOut, ExpectationsOut, MarketOverview, NewsOut
 from app.security import get_current_user
@@ -22,26 +22,45 @@ def _highlights(rows: dict[str, MarketIndicator], spread: float | None, senti: f
         r = rows.get(sym)
         if r and r.change_1m is not None:
             out.append(
-                f"{r.name} 近一月 {r.change_1m * 100:+.2f}%，今年以來 "
-                f"{(r.change_ytd or 0) * 100:+.2f}%"
+                tr(
+                    "{name} 近一月 {month}，今年以來 {ytd}",
+                    name=tr(r.name),
+                    month=f"{r.change_1m * 100:+.2f}%",
+                    ytd=f"{(r.change_ytd or 0) * 100:+.2f}%",
+                )
             )
     vix = rows.get("^VIX")
     if vix:
-        mood = "恐慌" if vix.last >= 30 else "緊張" if vix.last >= 20 else "平穩"
-        out.append(f"VIX {vix.last:.1f}：市場情緒{mood}")
+        v = f"{vix.last:.1f}"
+        out.append(
+            tr("VIX {value}：市場情緒恐慌", value=v)
+            if vix.last >= 30
+            else tr("VIX {value}：市場情緒緊張", value=v)
+            if vix.last >= 20
+            else tr("VIX {value}：市場情緒平穩", value=v)
+        )
     if spread is not None:
-        shape = "倒掛（歷史上常被視為衰退前兆）" if spread < 0 else "正斜率"
-        out.append(f"殖利率曲線 10Y-3M = {spread:+.2f}%：{shape}")
+        v = f"{spread:+.2f}%"
+        out.append(
+            tr("殖利率曲線 10Y-3M = {value}：倒掛（歷史上常被視為衰退前兆）", value=v)
+            if spread < 0
+            else tr("殖利率曲線 10Y-3M = {value}：正斜率", value=v)
+        )
     sectors = [r for r in rows.values() if r.category == "sector" and r.change_1m is not None]
     if sectors:
         sectors.sort(key=lambda r: r.change_1m, reverse=True)
         out.append(
-            f"近一月最強產業：{sectors[0].name} {sectors[0].change_1m * 100:+.1f}%；"
-            f"最弱：{sectors[-1].name} {sectors[-1].change_1m * 100:+.1f}%"
+            tr(
+                "近一月最強產業：{best} {best_ret}；最弱：{worst} {worst_ret}",
+                best=tr(sectors[0].name),
+                best_ret=f"{sectors[0].change_1m * 100:+.1f}%",
+                worst=tr(sectors[-1].name),
+                worst_ret=f"{sectors[-1].change_1m * 100:+.1f}%",
+            )
         )
     if senti is not None:
-        tone = "偏多" if senti > 0.1 else "偏空" if senti < -0.1 else "中性"
-        out.append(f"近 3 日新聞情緒 {senti:+.2f}：{tone}")
+        tone = tk("偏多") if senti > 0.1 else tk("偏空") if senti < -0.1 else tk("中性")
+        out.append(tr("近 3 日新聞情緒 {value}：{tone}", value=f"{senti:+.2f}", tone=tr(tone)))
     return out
 
 

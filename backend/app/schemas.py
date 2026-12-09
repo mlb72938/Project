@@ -1,7 +1,12 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.errors import stored_message
+from app.i18n import localize, tk, tr
+
+DISCLAIMER = tk("本評價由量化規則自動產生，僅供學習參考，不構成任何投資建議。")
 
 AssetType = Literal["stock", "etf", "crypto", "fund", "index", "fx", "futures", "other"]
 Period = Literal["3mo", "6mo", "1y", "2y", "5y"]
@@ -246,6 +251,11 @@ class MarketIndicatorOut(BaseModel):
     data_source: str
     updated_at: datetime
 
+    @field_validator("name")
+    @classmethod
+    def _translate(cls, v: str) -> str:
+        return tr(v)
+
 
 class MarketOverview(BaseModel):
     updated_at: datetime | None
@@ -272,6 +282,11 @@ class CrawlRunOut(BaseModel):
     error: str
     started_at: datetime
     finished_at: datetime | None
+
+    @field_validator("error")
+    @classmethod
+    def _translate(cls, v: str) -> str:
+        return stored_message(v)
 
 
 # ---------- 多期間風險 ----------
@@ -433,7 +448,7 @@ class RatingOut(BaseModel):
     plan: TradePlan
     sector: SectorOut | None = None
     calibration: RatingCalibrationOut | None = None
-    disclaimer: str = "本評價由量化規則自動產生，僅供學習參考，不構成任何投資建議。"
+    disclaimer: str = Field(default_factory=lambda: tr(DISCLAIMER))
 
 
 # ---------- 效率前緣 / 資產配置 ----------
@@ -504,6 +519,11 @@ class AlertOut(BaseModel):
     ends_at: datetime | None
     received_at: datetime
 
+    @field_validator("summary", "description")
+    @classmethod
+    def _translate(cls, v: str) -> str:
+        return localize(v)
+
 
 class CrawlJobStatus(BaseModel):
     job: str
@@ -511,6 +531,11 @@ class CrawlJobStatus(BaseModel):
     last_run: datetime | None
     last_success: datetime | None
     error: str
+
+    @field_validator("error")
+    @classmethod
+    def _translate(cls, v: str) -> str:
+        return stored_message(v)[:300]
 
 
 class DataQualityOut(BaseModel):
@@ -522,6 +547,11 @@ class DataQualityOut(BaseModel):
     subject: str
     message: str
     created_at: datetime
+
+    @field_validator("message")
+    @classmethod
+    def _translate(cls, v: str) -> str:
+        return stored_message(v)
 
 
 class SystemStatus(BaseModel):
@@ -693,6 +723,11 @@ class EtfHoldingRow(BaseModel):
     status: str | None
     industry: str
 
+    @field_validator("industry")
+    @classmethod
+    def _translate(cls, v: str) -> str:
+        return tr(v)
+
 
 class EtfIndustryRow(BaseModel):
     key: str
@@ -702,11 +737,22 @@ class EtfIndustryRow(BaseModel):
     prev_weight: float | None
     change: float | None
 
+    @field_validator("label")
+    @classmethod
+    def _translate(cls, v: str) -> str:
+        return tr(v)
+
 
 class EtfHoldingsOut(BaseModel):
     code: str
     supported: bool
     note: str = ""
+
+    @field_validator("note")
+    @classmethod
+    def _translate(cls, v: str) -> str:
+        return tr(v)
+
     as_of: date | None = None
     base_as_of: date | None = None
     basis: str = ""
@@ -815,6 +861,11 @@ class ActiveMoveRow(BaseModel):
     sellers: list[ActiveMoveEntry]
     net_lots: float
     net_amount: float
+
+    @field_validator("industry")
+    @classmethod
+    def _translate(cls, v: str) -> str:
+        return tr(v)
 
 
 class ActiveEtfPeriod(BaseModel):

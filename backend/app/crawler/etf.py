@@ -13,30 +13,31 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.crawler import twse
+from app.i18n import tk
 from app.models import EtfProfile
 
 logger = logging.getLogger(__name__)
 
 SECTOR_LABEL = {
-    "technology": "科技",
-    "financial_services": "金融",
-    "healthcare": "醫療保健",
-    "consumer_cyclical": "非必需消費",
-    "consumer_defensive": "必需消費",
-    "communication_services": "通訊服務",
-    "industrials": "工業",
-    "energy": "能源",
-    "basic_materials": "原物料",
-    "utilities": "公用事業",
-    "realestate": "不動產",
+    "technology": tk("科技"),
+    "financial_services": tk("金融"),
+    "healthcare": tk("醫療保健"),
+    "consumer_cyclical": tk("非必需消費"),
+    "consumer_defensive": tk("必需消費"),
+    "communication_services": tk("通訊服務"),
+    "industrials": tk("工業"),
+    "energy": tk("能源"),
+    "basic_materials": tk("原物料"),
+    "utilities": tk("公用事業"),
+    "realestate": tk("不動產"),
 }
 ASSET_CLASS_LABEL = {
-    "stockPosition": "股票",
-    "bondPosition": "債券",
-    "cashPosition": "現金",
-    "preferredPosition": "特別股",
-    "convertiblePosition": "可轉債",
-    "otherPosition": "其他",
+    "stockPosition": tk("股票"),
+    "bondPosition": tk("債券"),
+    "cashPosition": tk("現金"),
+    "preferredPosition": tk("特別股"),
+    "convertiblePosition": tk("可轉債"),
+    "otherPosition": tk("其他"),
 }
 
 

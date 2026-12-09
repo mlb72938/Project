@@ -3,6 +3,8 @@
 import numpy as np
 import pandas as pd
 
+from app.i18n import tr
+
 TRADING_DAYS = 252
 
 
@@ -161,64 +163,81 @@ def signals(ind: pd.DataFrame) -> list[str]:
     ok = pd.notna
 
     if ok(last.rsi14):
+        v = f"{last.rsi14:.1f}"
         if last.rsi14 >= 70:
-            out.append(f"RSI {last.rsi14:.1f}：超買區")
+            out.append(tr("RSI {value}：超買區", value=v))
         elif last.rsi14 <= 30:
-            out.append(f"RSI {last.rsi14:.1f}：超賣區")
+            out.append(tr("RSI {value}：超賣區", value=v))
     if ok(last.sma20) and ok(last.sma60) and ok(prev.sma20) and ok(prev.sma60):
         if prev.sma20 <= prev.sma60 and last.sma20 > last.sma60:
-            out.append("SMA20 向上穿越 SMA60：黃金交叉")
+            out.append(tr("SMA20 向上穿越 SMA60：黃金交叉"))
         elif prev.sma20 >= prev.sma60 and last.sma20 < last.sma60:
-            out.append("SMA20 向下穿越 SMA60：死亡交叉")
+            out.append(tr("SMA20 向下穿越 SMA60：死亡交叉"))
         else:
-            out.append(f"均線排列：{'多頭' if last.sma20 > last.sma60 else '空頭'}")
+            out.append(tr("均線排列：多頭") if last.sma20 > last.sma60 else tr("均線排列：空頭"))
     if ok(last.bb_upper) and last.close > last.bb_upper:
-        out.append("收盤價突破布林上軌")
+        out.append(tr("收盤價突破布林上軌"))
     elif ok(last.bb_lower) and last.close < last.bb_lower:
-        out.append("收盤價跌破布林下軌")
+        out.append(tr("收盤價跌破布林下軌"))
     if ok(last.macd) and ok(last.macd_signal) and ok(prev.macd) and ok(prev.macd_signal):
         if prev.macd <= prev.macd_signal and last.macd > last.macd_signal:
-            out.append("MACD 黃金交叉")
+            out.append(tr("MACD 黃金交叉"))
         elif prev.macd >= prev.macd_signal and last.macd < last.macd_signal:
-            out.append("MACD 死亡交叉")
+            out.append(tr("MACD 死亡交叉"))
         else:
             out.append(
-                "MACD 位於訊號線之上" if last.macd > last.macd_signal else "MACD 位於訊號線之下"
+                tr("MACD 位於訊號線之上")
+                if last.macd > last.macd_signal
+                else tr("MACD 位於訊號線之下")
             )
     if ok(last.k) and ok(last.d) and ok(prev.k) and ok(prev.d):
+        k = f"{last.k:.1f}"
         if prev.k <= prev.d and last.k > last.d:
-            zone = "（低檔）" if last.k < 20 else ""
-            out.append(f"KD 黃金交叉{zone}：K={last.k:.1f}")
+            out.append(
+                tr("KD 黃金交叉（低檔）：K={k}", k=k)
+                if last.k < 20
+                else tr("KD 黃金交叉：K={k}", k=k)
+            )
         elif prev.k >= prev.d and last.k < last.d:
-            zone = "（高檔）" if last.k > 80 else ""
-            out.append(f"KD 死亡交叉{zone}：K={last.k:.1f}")
+            out.append(
+                tr("KD 死亡交叉（高檔）：K={k}", k=k)
+                if last.k > 80
+                else tr("KD 死亡交叉：K={k}", k=k)
+            )
         elif last.k > 80:
-            out.append(f"KD 高檔鈍化區：K={last.k:.1f}")
+            out.append(tr("KD 高檔鈍化區：K={k}", k=k))
         elif last.k < 20:
-            out.append(f"KD 低檔區：K={last.k:.1f}")
+            out.append(tr("KD 低檔區：K={k}", k=k))
     if ok(last.adx14):
+        v = f"{last.adx14:.1f}"
         if last.adx14 >= 25:
-            direction = "上升" if last.plus_di > last.minus_di else "下降"
-            out.append(f"ADX {last.adx14:.1f}：{direction}趨勢明確")
+            out.append(
+                tr("ADX {value}：上升趨勢明確", value=v)
+                if last.plus_di > last.minus_di
+                else tr("ADX {value}：下降趨勢明確", value=v)
+            )
         elif last.adx14 < 20:
-            out.append(f"ADX {last.adx14:.1f}：盤整、無明顯趨勢")
+            out.append(tr("ADX {value}：盤整、無明顯趨勢", value=v))
     if ok(last.willr14):
+        v = f"{last.willr14:.1f}"
         if last.willr14 >= -20:
-            out.append(f"威廉指標 {last.willr14:.1f}：超買")
+            out.append(tr("威廉指標 {value}：超買", value=v))
         elif last.willr14 <= -80:
-            out.append(f"威廉指標 {last.willr14:.1f}：超賣")
+            out.append(tr("威廉指標 {value}：超賣", value=v))
     if ok(last.cci20):
+        v = f"{last.cci20:.0f}"
         if last.cci20 > 100:
-            out.append(f"CCI {last.cci20:.0f}：強勢區")
+            out.append(tr("CCI {value}：強勢區", value=v))
         elif last.cci20 < -100:
-            out.append(f"CCI {last.cci20:.0f}：弱勢區")
+            out.append(tr("CCI {value}：弱勢區", value=v))
     if ok(last.mfi14):
+        v = f"{last.mfi14:.1f}"
         if last.mfi14 >= 80:
-            out.append(f"MFI {last.mfi14:.1f}：資金過熱")
+            out.append(tr("MFI {value}：資金過熱", value=v))
         elif last.mfi14 <= 20:
-            out.append(f"MFI {last.mfi14:.1f}：資金過冷")
+            out.append(tr("MFI {value}：資金過冷", value=v))
     if ok(last.bias20) and abs(last.bias20) >= 10:
-        out.append(f"20 日乖離率 {last.bias20:+.1f}%：偏離均線較大")
+        out.append(tr("20 日乖離率 {pct}：偏離均線較大", pct=f"{last.bias20:+.1f}%"))
     return out
 
 

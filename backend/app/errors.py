@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 from sqlalchemy import exc as sa_exc
 
-from app.i18n import tk, tr, tr_for
+from app.i18n import DEFAULT, localize, tk, tr, tr_for, use_lang
 
 HTTP_STATUS_ZH: dict[int, str] = {
     400: tk("請求格式錯誤"),
@@ -58,7 +58,7 @@ def status_text(code: int) -> str:
             if code >= 500
             else tk("非預期的回應")
         )
-    return f"{code} {tr(desc)}"
+    return tr("{code} {desc}", code=code, desc=tr(desc))
 
 
 def default_detail(code: int) -> str:
@@ -127,6 +127,15 @@ def humanize(text: str) -> str:
     t = _UNIQUE.sub(lambda _: tr("資料重複，未寫入（違反唯一限制）"), t)
     t = _OLD_429.sub(lambda _: f"先前回應 {status_text(429)}）", t)
     return t.strip()
+
+
+def stored_message(text: str | None) -> str:
+    """資料庫裡的錯誤訊息 → 目前語言：舊的英文例外先改寫成中文，再依樣板翻譯（i18n.localize）"""
+    if not text:
+        return ""
+    with use_lang(DEFAULT):
+        zh = humanize(text)
+    return localize(zh)
 
 
 def _request_host(exc: httpx.RequestError) -> str:

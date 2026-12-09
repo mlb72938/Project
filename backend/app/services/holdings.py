@@ -14,13 +14,15 @@ import re
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.i18n import tk
 from app.models import EtfHoldingLine, EtfHoldingSnapshot, TwEtfFlow, TwEtfInfo, TwSecurity
 from app.services.sector import TW_INDUSTRY
 
 LOT = 1000
 TW_STOCK = re.compile(r"^(\d{4}|00\d{2,4}[A-Z]?)$")
 FOREIGN = re.compile(r"^([A-Z][A-Z0-9.\-/]*) U[A-Z]$")  # 投信代碼 AAPL UQ → AAPL
-UNIT = {"stock": "股", "future": "口", "bond": "面額"}
+UNIT = {"stock": "股", "future": "口", "bond": "面額"}  # 資料值：前端依此顯示單位
+OTHER = tk("其他")
 
 
 def is_tw_stock(code: str) -> bool:
@@ -122,7 +124,9 @@ def view(db: Session, code: str, compare: int = 1) -> dict | None:
                 "value": value,
                 "weight": None,
                 "status": status,
-                "industry": industry[0] if industry else ("國外股票" if FOREIGN.match(c) else ""),
+                "industry": (
+                    industry[0] if industry else (tk("國外股票") if FOREIGN.match(c) else "")
+                ),
                 "_industry_code": sec.industry_code if sec else "",
                 "_prev_value": (prev_shares or 0) * close if close else None,
             }
@@ -162,9 +166,9 @@ def _industries(rows: list[dict], has_base: bool) -> list[dict]:
     for r in rows:
         if r["value"] is None and r["_prev_value"] is None:
             continue
-        key = r["_industry_code"] or r["industry"] or "其他"
+        key = r["_industry_code"] or r["industry"] or OTHER
         entry = TW_INDUSTRY.get(r["_industry_code"])
-        meta[key] = (entry[0], entry[2]) if entry else (r["industry"] or "其他", None)
+        meta[key] = (entry[0], entry[2]) if entry else (r["industry"] or OTHER, None)
         now[key] = now.get(key, 0) + (r["value"] or 0)
         old[key] = old.get(key, 0) + (r["_prev_value"] or 0)
     tn, to = sum(now.values()), sum(old.values())

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.crawler import market
 from app.database import get_db
-from app.i18n import tr
+from app.i18n import tk, tr
 from app.models import NewsArticle, User
 from app.routers.assets import get_asset_or_404
 from app.schemas import AnalysisOut, CompareIn, CompareOut, Period, RatingOut, RiskOut
@@ -146,7 +146,7 @@ def overall_rating(
         db.commit()
     trends = sector.trends_for(db, asset, info)
     if asset.asset_type in ("etf", "fund") and trends:
-        info = sector.SectorInfo("", "依持股產業曝險加權", "holdings")
+        info = sector.SectorInfo("", tk("依持股產業曝險加權"), "holdings")
     # 籌碼只看台股個股（ETF 的法人買賣多為造市與申贖避險，改看申贖資料）
     chips_f = None
     code = sector.tw_code(asset.symbol)

@@ -3,32 +3,34 @@
 import numpy as np
 import pandas as pd
 
+from app.i18n import tk, tr
 from app.services.analytics import TRADING_DAYS
 
 HORIZONS: list[tuple[str, str, int]] = [
-    ("1M", "1 個月", 21),
-    ("3M", "3 個月", 63),
-    ("6M", "6 個月", 126),
-    ("1Y", "1 年", 252),
-    ("3Y", "3 年", 756),
-    ("5Y", "5 年", 1260),
+    ("1M", tk("1 個月"), 21),
+    ("3M", tk("3 個月"), 63),
+    ("6M", tk("6 個月"), 126),
+    ("1Y", tk("1 年"), 252),
+    ("3Y", tk("3 年"), 756),
+    ("5Y", tk("5 年"), 1260),
 ]
 
 # 依年化波動度對應的風險等級（參考國內基金 RR1~RR5 的概念，僅為近似分類）
 RR_LEVELS = [
-    (0.05, "RR1", "低風險"),
-    (0.10, "RR2", "中低風險"),
-    (0.18, "RR3", "中風險"),
-    (0.30, "RR4", "中高風險"),
-    (float("inf"), "RR5", "高風險"),
+    (0.05, "RR1", tk("低風險")),
+    (0.10, "RR2", tk("中低風險")),
+    (0.18, "RR3", tk("中風險")),
+    (0.30, "RR4", tk("中高風險")),
+    (float("inf"), "RR5", tk("高風險")),
 ]
 
 
 def risk_grade(vol: float) -> tuple[str, str]:
+    """年化波動 → (RR 等級, 依目前語言的說明)"""
     for limit, code, label in RR_LEVELS:
         if vol < limit:
-            return code, label
-    return "RR5", "高風險"
+            return code, tr(label)
+    return "RR5", tr(RR_LEVELS[-1][2])
 
 
 def _safe(x) -> float | None:
@@ -88,7 +90,7 @@ def horizon_table(close: pd.Series, bench: pd.Series | None, risk_free: float) -
         m = window_metrics(window, b, risk_free)
         code, level = risk_grade(m["volatility"])
         rows.append(
-            {"horizon": key, "label": label, "days": days, **m, "rr": code, "risk_level": level}
+            {"horizon": key, "label": tr(label), "days": days, **m, "rr": code, "risk_level": level}
         )
     return rows
 
