@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.crawler import jobs, market
 from app.database import SessionLocal, get_db
+from app.errors import describe
 from app.models import CrawlRun, MarketIndicator, NewsArticle
 from app.schemas import CrawlRunOut, ExpectationsOut, MarketOverview, NewsOut
 from app.security import get_current_user
@@ -107,7 +108,9 @@ def expectations(symbol: str, db: Session = Depends(get_db)):
     try:
         snap = market.fetch_expectations(db, symbol)
     except Exception as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, f"分析師資料暫時無法取得：{describe(exc)}"
+        ) from exc
     return ExpectationsOut(
         symbol=snap.symbol, data_source=snap.data_source, fetched_at=snap.fetched_at, data=snap.data
     )

@@ -5,6 +5,7 @@
 
 import logging
 from datetime import UTC, date, datetime, timedelta
+from urllib.parse import urlsplit
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -13,6 +14,7 @@ from app.config import get_settings
 from app.crawler import http
 from app.crawler.tw_market import _TAIPEI
 from app.crawler.twse import clean_name, number, roc_date
+from app.errors import describe
 from app.models import TwDividendEvent
 
 logger = logging.getLogger(__name__)
@@ -102,7 +104,7 @@ def refresh(db: Session, today: date | None = None) -> int:
             written += store(db, parse(http.get_json(url)))
         except Exception as exc:  # noqa: BLE001 - 另一個市場照常更新
             db.rollback()
-            errors.append(f"{url}：{exc}")
+            errors.append(f"{urlsplit(url).hostname}：{describe(exc)}")
     db.execute(
         delete(TwDividendEvent).where(
             TwDividendEvent.ex_date < today - timedelta(days=RETENTION_DAYS)

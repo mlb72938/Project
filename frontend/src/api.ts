@@ -1,3 +1,5 @@
+import { errorMessage, NETWORK_ERROR } from "./errors";
+
 export type Period = "3mo" | "6mo" | "1y" | "2y" | "5y";
 
 export type AssetType = "stock" | "etf" | "crypto" | "fund" | "index" | "fx" | "futures" | "other";
@@ -245,27 +247,32 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 async function doRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const token = tokenStore.get();
-  const res = await fetch(path, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "AbortError") throw e;
+    throw new Error(NETWORK_ERROR); // 瀏覽器只回 "Failed to fetch"
+  }
   if (res.status === 401 && !path.startsWith("/api/auth/")) {
     tokenStore.set(null);
     window.dispatchEvent(new Event("auth:logout"));
   }
   if (!res.ok) {
-    let msg = `${res.status} ${res.statusText}`;
+    // HTTP/2 沒有 statusText，原本的 `${status} ${statusText}` 只會剩下編號
+    let body: unknown = null;
     try {
-      const body = await res.json();
-      if (typeof body.detail === "string") msg = body.detail;
-      else if (Array.isArray(body.detail)) msg = body.detail.map((d: { msg: string }) => d.msg).join("；");
+      body = await res.json();
     } catch {
-      /* ignore */
+      /* 非 JSON（例如 Caddy／nginx 的錯誤頁）：只用狀態碼的說明 */
     }
-    throw new Error(msg);
+    throw new Error(errorMessage(res.status, body));
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }

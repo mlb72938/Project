@@ -20,6 +20,7 @@ from app.crawler import (
     tw_market,
     twse,
 )
+from app.errors import describe
 from app.models import Asset, CrawlRun, EtfProfile, Holding, NewsArticle, WatchlistItem
 from app.services import prices
 
@@ -53,7 +54,7 @@ def _run(db: Session, job: str, fn: Callable[[], int]) -> CrawlRun:
     except Exception as exc:
         db.rollback()
         logger.exception("爬蟲工作 %s 失敗", job)
-        run.status, run.error = "failed", str(exc)[:2000]
+        run.status, run.error = "failed", describe(exc)[:2000]
     run.finished_at = datetime.now(UTC)
     db.commit()
     return run
@@ -90,12 +91,12 @@ def _crawl_queries(db: Session, category: str, queries: list[tuple[str, str, str
                 db, feeds.fetch_feed(feeds.google_news_url(q, lang)), category, tag
             )
         except feeds.RateLimited as exc:
-            errors.append(f"{tag}: {exc}")
+            errors.append(f"{tag}：{exc}")
             break  # 主機已暫停，其餘查詢也不送出
         except Exception as exc:
-            errors.append(f"{tag}: {exc}")
+            errors.append(f"{tag}：{describe(exc)}")
     if errors and total == 0:
-        raise RuntimeError("; ".join(errors))
+        raise RuntimeError("；".join(errors))
     return total
 
 

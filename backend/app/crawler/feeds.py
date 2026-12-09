@@ -19,6 +19,7 @@ import httpx
 
 from app.config import get_settings
 from app.crawler import http
+from app.errors import status_text
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +98,9 @@ def fetch_feed(url: str, limit: int = 30) -> list[dict]:
     settings = get_settings()
     host = urlsplit(url).hostname or ""
     if (left := cooldown_remaining(host)) > 0:
-        raise RateLimited(f"{host} 暫停中（先前回應 429），約 {left / 60:.0f} 分鐘後恢復")
+        raise RateLimited(
+            f"{host} 暫停中（先前回應 {status_text(429)}），約 {left / 60:.0f} 分鐘後恢復"
+        )
     http._wait(url, NEWS_INTERVAL)
     resp = httpx.get(
         url,
@@ -108,7 +111,7 @@ def fetch_feed(url: str, limit: int = 30) -> list[dict]:
     if resp.status_code == 429:
         wait = _limited(host, resp.headers.get("Retry-After"))
         logger.warning("%s 回應 429，暫停 %.0f 分鐘", host, wait / 60)
-        raise RateLimited(f"{host} 回應 429（請求過多），暫停 {wait / 60:.0f} 分鐘")
+        raise RateLimited(f"{host} 回應 {status_text(429)}，暫停 {wait / 60:.0f} 分鐘")
     resp.raise_for_status()
     _ok(host)
     feed = feedparser.parse(resp.content)

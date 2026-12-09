@@ -1,13 +1,18 @@
 import logging
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.audit import AuditMiddleware
 from app.config import get_settings
 from app.database import get_db
+from app.errors import UNEXPECTED, default_detail, is_default_phrase, validation_message
 from app.metrics import MetricsMiddleware, metrics_endpoint, setup_metrics
 from app.routers import analysis, assets, audit, auth, etf, market, ops, portfolio, tw
 
@@ -27,6 +32,29 @@ app.add_middleware(
 for r in (auth, assets, analysis, portfolio, market, audit, ops, etf, tw):
     app.include_router(r.router)
 app.include_router(etf.lookthrough_router)
+
+
+# 錯誤回應一律是 {"detail": "<中文說明>"}，前端直接顯示，不會只看到狀態碼
+@app.exception_handler(RequestValidationError)
+async def validation_error(_: Request, exc: RequestValidationError):
+    errors = [{"loc": e.get("loc"), "type": e.get("type")} for e in exc.errors()]
+    return JSONResponse(
+        status_code=422, content={"detail": validation_message(exc.errors()), "errors": errors}
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    if is_default_phrase(exc.status_code, exc.detail):  # 例如路徑不存在時的 "Not Found"
+        exc = StarletteHTTPException(exc.status_code, default_detail(exc.status_code), exc.headers)
+    return await http_exception_handler(request, exc)
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(_: Request, exc: Exception):
+    # Starlette 呼叫完這裡仍會把例外往上拋，traceback 照常寫進 log
+    return JSONResponse(status_code=500, content={"detail": UNEXPECTED})
+
 
 setup_metrics()
 app.add_route("/metrics", metrics_endpoint, include_in_schema=False)
