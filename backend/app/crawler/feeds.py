@@ -71,12 +71,17 @@ def _ok(host: str) -> None:
         _cooldown.pop(host, None)
 
 
-def google_news_url(query: str, lang: str = "zh-TW") -> str:
-    if lang == "en":
-        return f"https://news.google.com/rss/search?q={quote_plus(query)}&hl=en-US&gl=US&ceid=US:en"
-    return (
-        f"https://news.google.com/rss/search?q={quote_plus(query)}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
-    )
+# Google News 的語言 / 地區參數：zh（台灣繁中）、en（美國）、ja（日本）
+_GOOGLE_NEWS_REGION = {
+    "zh": "hl=zh-TW&gl=TW&ceid=TW:zh-Hant",
+    "en": "hl=en-US&gl=US&ceid=US:en",
+    "ja": "hl=ja&gl=JP&ceid=JP:ja",
+}
+
+
+def google_news_url(query: str, lang: str = "zh") -> str:
+    region = _GOOGLE_NEWS_REGION.get(lang, _GOOGLE_NEWS_REGION["zh"])
+    return f"https://news.google.com/rss/search?q={quote_plus(query)}&{region}"
 
 
 def yahoo_finance_url(symbol: str) -> str:

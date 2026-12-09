@@ -53,10 +53,10 @@
 | 情緒 | VIX 恐慌指數、新聞情緒平均值 | yfinance、爬蟲 |
 | 原物料、匯率、加密貨幣 | 黃金、原油、銅、美元指數、美元/台幣、美元/日圓、BTC、ETH | yfinance |
 | 產業趨勢 | 12 檔美股類股 ETF 在 1 週、1 月、3 月、今年的報酬（產業輪動圖）；7 個產業主題新聞 | yfinance、Google News |
-| 新聞 | 台股、美股、總經、國際市場新聞；觀察清單中每檔個股的新聞 | Google News RSS、Yahoo Finance RSS |
+| 新聞 | 台股、美股、日股（日文）、總經、國際市場新聞；觀察清單中每檔個股的新聞（東證個股抓日文新聞） | Google News RSS、Yahoo Finance RSS |
 | 分析師預期 | 目標價（平均、最高、最低）、評等、預估 EPS、本益比、下次財報日與 EPS 和營收預估 | yfinance |
 
-- **新聞情緒**（[app/crawler/sentiment.py](backend/app/crawler/sentiment.py)）：以中英文關鍵字規則計算，範圍 −1 到 1。
+- **新聞情緒**（[app/crawler/sentiment.py](backend/app/crawler/sentiment.py)）：以中、英、日文關鍵字規則計算，範圍 −1 到 1。
   - 長詞優先、不重複計分（「創新高」不會再算一次「新高」）；否定只作用在緊接的詞（「不看好」偏空、「未見衰退」偏多），「不如預期」「不斷上漲」不會被誤判。
   - 英文以字首邊界比對（gain 不會比對到 again）；「大幅」「sharply」等程度副詞加權。
   - 人工標註的 29 則標題測試集（[tests/test_sentiment.py](backend/tests/test_sentiment.py)）方向全部正確，舊版為 23 則（79%）。測試集是依規則撰寫者自行標註，實際準確率會較低；仍是規則式方法，只適合當參考。

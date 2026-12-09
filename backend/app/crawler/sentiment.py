@@ -7,6 +7,8 @@
 - 程度副詞加權：「大幅成長」「sharply lower」權重 1.5 倍。
 - 英文以字首邊界比對：gain 不會比對到 again、rise 不會比對到 enterprise。
 - 詞有強弱：漲停、暴跌權重 2；「風險」「關稅」這類常出現在中性報導的詞權重 0.5。
+- 日文另有字典（JA）：否定在詞後面（「回復せず」「上昇しない」）；
+  與中文字典不重複，避免同一詞計分兩次。
 
 仍是規則式方法，只適合當參考；可再替換成 FinBERT 或語言模型。
 """
@@ -118,6 +120,74 @@ EN: dict[str, float] = {
     r"fear(s)?": -1,
     r"tariff(s)?": -0.5,
 }
+# 日文（Google News 日本版的標題）；與 ZH 不重複
+JA: dict[str, float] = {
+    # 偏多
+    "ストップ高": 2,
+    "最高値": 2,
+    "上場来高値": 2,
+    "年初来高値": 2,
+    "最高益": 2,
+    "急騰": 2,
+    "高値更新": 1.5,
+    "急伸": 1.5,
+    "大幅高": 1.5,
+    "上方修正": 1.5,
+    "格上げ": 1.5,
+    "黒字転換": 1.5,
+    "続伸": 1,
+    "反発": 1,
+    "上昇": 1,
+    "値上がり": 1,
+    "堅調": 1,
+    "好調": 1,
+    "増益": 1,
+    "増収": 1,
+    "黒字": 0.5,
+    "買い越し": 1,
+    "買い優勢": 1,
+    "利下げ": 1,
+    "回復": 1,
+    "上振れ": 1,
+    "強気": 1,
+    "株高": 1,
+    "復調": 1,
+    # 偏空
+    "ストップ安": -2,
+    "暴落": -2,
+    "急落": -2,
+    "赤字転落": -1.5,
+    "年初来安値": -1.5,
+    "大幅安": -1.5,
+    "下方修正": -1.5,
+    "格下げ": -1.5,
+    "続落": -1,
+    "反落": -1,
+    "下落": -1,
+    "値下がり": -1,
+    "軟調": -1,
+    "不振": -1,
+    "減益": -1,
+    "減収": -1,
+    "赤字": -1,
+    "売り越し": -1,
+    "売り優勢": -1,
+    "利上げ": -1,
+    "懸念": -1,
+    "安値": -1,
+    "下振れ": -1,
+    "弱気": -1,
+    "株安": -1,
+    "景気後退": -1,
+    "伸び悩": -1,
+    "リストラ": -1,
+    "下げ": -0.5,
+    "重石": -0.5,
+    "関税": -0.5,
+}
+JA_NEGATION = ("せず", "しない", "しなかった", "できず", "できない", "ならず", "ない")
+JA_INTENSIFIERS = ("大幅", "一段と")
+
 ZH_NEGATORS = ("不", "未", "沒", "無", "非", "難")
 # 含否定字但不是否定的用語：「不斷上漲」「不僅成長」
 ZH_NOT_NEGATION = ("不斷", "不僅", "不只", "無不", "非常")
@@ -126,6 +196,7 @@ EN_NEGATION = re.compile(r"\b(not|no|never|without|n't)\b\W*(\w+\W+){0,2}$")
 EN_INTENSIFIER = re.compile(r"\b(sharply|significantly|steeply|massively|strongly)\W+$")
 
 _ZH_ORDER = sorted(ZH, key=len, reverse=True)
+_JA_ORDER = sorted(JA, key=len, reverse=True)
 _EN_RE = [(re.compile(rf"\b(?:{p})\b"), w) for p, w in EN.items()]
 
 
@@ -153,6 +224,29 @@ def _zh_score(text: str) -> tuple[float, int]:
     return total, hits
 
 
+def _ja_score(text: str) -> tuple[float, int]:
+    """長詞優先、比對過的文字遮蔽；否定接在詞後（「回復せず」）→ 方向相反、強度減半"""
+    total, hits = 0.0, 0
+    chars = list(text)
+    s = text
+    for word in _JA_ORDER:
+        start = 0
+        while (i := s.find(word, start)) >= 0:
+            w = JA[word]
+            after = s[i + len(word) : i + len(word) + 5]
+            if after.startswith(JA_NEGATION):
+                w = -w * 0.5
+            if any(s[max(0, i - len(k)) : i] == k for k in JA_INTENSIFIERS):
+                w *= 1.5
+            total += w
+            hits += 1
+            for j in range(i, i + len(word)):
+                chars[j] = " "
+            s = "".join(chars)
+            start = i + len(word)
+    return total, hits
+
+
 def _en_score(text: str) -> tuple[float, int]:
     total, hits = 0.0, 0
     for rx, w0 in _EN_RE:
@@ -171,9 +265,10 @@ def _en_score(text: str) -> tuple[float, int]:
 def score(text: str) -> float:
     t = (text or "").lower()
     zh, n1 = _zh_score(t)
+    ja, n3 = _ja_score(t)
     en, n2 = _en_score(t)
-    if n1 + n2 == 0:
+    if n1 + n2 + n3 == 0:
         return 0.0
-    raw = zh + en
+    raw = zh + ja + en
     # 以命中強度正規化到 -1～1：一個中等強度的詞約 ±0.5，多個同方向的詞趨近 ±1
     return round(raw / (abs(raw) + 1.0), 3)

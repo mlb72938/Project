@@ -505,5 +505,6 @@
   "持股日期 {date} 已超過 {days} 天": "Holdings date {date} is more than {days} days old",
   "總分 {score} 超出 0～100": "Total score {score} is outside 0–100",
   "{factor} 分數 {score}": "{factor} score {score}",
-  "權重合計 {total}": "Weights add up to {total}"
+  "權重合計 {total}": "Weights add up to {total}",
+  "日股": "Japan stocks"
 }

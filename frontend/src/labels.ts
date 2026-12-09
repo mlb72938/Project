@@ -18,6 +18,7 @@ const JOB_LABEL: Record<string, string> = translated({
 const NEWS_TAG_LABEL: Record<string, string> = translated({
   台股: tk("台股"), // i18n-ignore
   美股: tk("美股"), // i18n-ignore
+  日股: tk("日股"), // i18n-ignore
   總經: tk("總經"), // i18n-ignore
   半導體: tk("半導體"), // i18n-ignore
   電動車: tk("電動車"), // i18n-ignore

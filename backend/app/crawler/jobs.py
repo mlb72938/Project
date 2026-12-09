@@ -32,6 +32,7 @@ MARKET_QUERIES = [
     (tk("美股"), "美股 華爾街 when:3d", "zh"),
     (tk("總經"), "Fed 利率 通膨 CPI when:7d", "zh"),
     ("Global", "stock market today when:2d", "en"),
+    (tk("日股"), "日経平均 株式市場 when:3d", "ja"),
 ]
 
 INDUSTRY_TOPICS = [
@@ -121,8 +122,12 @@ def crawl_symbol_news(db: Session, symbol: str, name: str = "") -> CrawlRun:
                 items += feeds.fetch_feed(feeds.yahoo_finance_url(sym), limit=20)
             except Exception as exc:
                 logger.warning("Yahoo RSS %s 失敗：%s", sym, exc)
-        query = f"{name or sym.split('.')[0]} 股票 when:14d"
-        items += feeds.fetch_feed(feeds.google_news_url(query), limit=20)
+        code = sym.split(".")[0]
+        if sym.endswith(".T"):  # 東證：日文新聞；yfinance 只有英文名稱，以代號搜尋較準
+            query, lang = f"{code} 株価 when:14d", "ja"
+        else:
+            query, lang = f"{name or code} 股票 when:14d", "zh"
+        items += feeds.fetch_feed(feeds.google_news_url(query, lang), limit=20)
         return save_articles(db, items, "symbol", sym)
 
     return _run(db, f"symbol_news:{symbol.upper()}", work)
