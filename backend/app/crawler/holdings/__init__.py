@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.crawler import validate
 from app.crawler.holdings.adapters import adapter_for, unsupported_reason
 from app.crawler.holdings.base import Snapshot
+from app.errors import describe
 from app.models import EtfHoldingLine, EtfHoldingSnapshot, TwEtfFlow, TwEtfInfo, TwSecurity
 
 logger = logging.getLogger(__name__)
@@ -149,7 +150,7 @@ def refresh(db: Session, codes: list[str], today: date | None = None) -> int:
             n += refresh_one(db, code, today)
         except Exception as exc:  # noqa: BLE001 - 投信網站錯誤種類很多
             db.rollback()
-            errors.append(f"{code}: {exc}")
+            errors.append(f"{code}: {describe(exc)}")
             logger.warning("ETF %s 持股抓取失敗：%s", code, exc)
     if errors:
         validate.record(

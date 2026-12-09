@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from app.config import get_settings
+from app.errors import describe
 
 logger = logging.getLogger(__name__)
 
@@ -131,7 +132,7 @@ def fetch_history(symbol: str, period: str = "1y") -> FetchResult:
     except MarketDataError:
         raise
     except Exception as exc:
-        raise MarketDataError(f"{symbol}：{exc}") from exc
+        raise MarketDataError(f"{symbol}：{describe(exc)}") from exc
 
 
 def search_symbols(query: str, limit: int = 3) -> list[str]:

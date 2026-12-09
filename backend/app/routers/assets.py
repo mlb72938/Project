@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.errors import describe
 from app.models import Asset, User, WatchlistItem
 from app.schemas import AssetCreate, AssetOut, Period, PriceOut
 from app.security import get_current_user
@@ -28,7 +29,9 @@ def ensure_asset_http(
     except SymbolNotFound as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except MarketDataError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"資料來源暫時無法連線：{exc}") from exc
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, f"資料來源暫時無法連線：{describe(exc)}"
+        ) from exc
 
 
 def get_asset_or_404(db: Session, symbol: str) -> Asset:
@@ -91,7 +94,7 @@ def refresh_asset(symbol: str, _: User = Depends(get_current_user), db: Session 
     try:
         prices.refresh_prices(db, asset)
     except MarketDataError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"更新失敗：{describe(exc)}") from exc
     return to_out(db, asset)
 
 

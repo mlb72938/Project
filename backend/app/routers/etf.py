@@ -11,6 +11,7 @@ from app.crawler import etf as etf_svc
 from app.crawler import holdings as holdings_crawler
 from app.crawler import twse
 from app.database import get_db
+from app.errors import describe
 from app.models import EtfHoldingSnapshot, EtfProfile, Holding, TwEtfFlow, TwEtfInfo, User
 from app.schemas import (
     ActiveMovesOut,
@@ -138,7 +139,7 @@ def _load(db: Session, symbol: str, refresh: bool = False) -> EtfProfile:
                 fetched_at=info.fetched_at,
             )
         raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY, f"ETF 資料來源暫時無法連線：{exc}"
+            status.HTTP_502_BAD_GATEWAY, f"ETF 資料來源暫時無法連線：{describe(exc)}"
         ) from exc
     # 有官方資料的台股 ETF 即使沒有成分股（例如債券 ETF）也可以查詢與比較
     if not etf_svc.is_etf(p) and info is None:
@@ -295,7 +296,7 @@ def holdings(
             db.rollback()
             if not has_any:
                 raise HTTPException(
-                    status.HTTP_502_BAD_GATEWAY, f"投信網站暫時無法連線：{exc}"
+                    status.HTTP_502_BAD_GATEWAY, f"投信網站暫時無法連線：{describe(exc)}"
                 ) from exc
     elif ok:
         holdings_crawler.ensure_fresh(db, info.code)  # 不在觀察清單的 ETF：快照太舊時更新

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type AuditEntry } from "../api";
+import { statusMessage, statusShort } from "../errors";
 
 const METHODS = ["", "GET", "POST", "PATCH", "DELETE"];
 const METHOD_LABEL: Record<string, string> = { GET: "查詢", POST: "新增／送出", PATCH: "修改", DELETE: "刪除" };
@@ -78,8 +79,8 @@ export default function Activity() {
                 <td><span className={`method m-${r.method.toLowerCase()}`} title={r.method}>{METHOD_LABEL[r.method] ?? r.method}</span></td>
                 <td className="mono small-text wrap-all path">{r.path}</td>
                 <td className="mono small-text input"><Payload r={r} /></td>
-                <td className={`r ${r.status_code >= 400 ? "up" : ""}`} title={`HTTP ${r.status_code}`}>
-                  {r.status_code < 400 ? "成功" : r.status_code === 401 || r.status_code === 403 ? "未授權" : "失敗"}
+                <td className={`r ${r.status_code >= 400 ? "up" : ""}`} title={r.status_code < 400 ? `HTTP ${r.status_code}` : statusMessage(r.status_code)}>
+                  {statusShort(r.status_code)}
                   <small className="muted"> {r.status_code}</small>
                 </td>
                 <td className="r hide-sm">{r.duration_ms.toFixed(0)} ms</td>
