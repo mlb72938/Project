@@ -8,6 +8,7 @@ import PeriodPicker from "../components/PeriodPicker";
 import TwEtfDetail from "../components/TwEtfDetail";
 import { ActiveEtfMoves } from "../components/TwMarket";
 import { t, tk, tn } from "../i18n";
+import { etfCategoryLabel } from "../labels";
 
 const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
 const QUICK = ["0050.TW", "006208.TW", "00878.TW", "0056.TW", "00679B.TWO", "SPY", "VOO", "QQQ", "VTI", "SCHD"];
@@ -220,7 +221,7 @@ export default function Etf() {
                           </dl>
                           <small className="muted ellipsis">
                             {p.family || "—"}
-                            {p.tw && ` · ${p.tw.market === "TPEx" ? t("上櫃") : t("上市")}${p.tw.category ? ` · ${p.tw.category}` : ""}`}
+                            {p.tw && ` · ${p.tw.market === "TPEx" ? t("上櫃") : t("上市")}${p.tw.category ? ` · ${etfCategoryLabel(p.tw.category)}` : ""}`}
                           </small>
                         </button>
                       ))}

@@ -4,7 +4,7 @@ import { api, type CrawlRun, type DividendEvent, type EtfFlowRank, type MarketIn
 import NewsList from "../components/NewsList";
 import { SkeletonBlock, Tabs, useTabParam } from "../components/motion";
 import Sparkline from "../components/Sparkline";
-import { jobLabel } from "../labels";
+import { jobLabel, newsTagLabel } from "../labels";
 import { ChipRanking, DividendTable } from "../components/TwMarket";
 import { fmtDateTime, t, tk, tn, translated } from "../i18n";
 
@@ -229,7 +229,7 @@ export default function Market() {
               </div>
               <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label={t("新聞標籤")}>
                 <option value="">{t("全部標籤")}</option>
-                {(tags[tab] ?? []).map((tg) => <option key={tg} value={tg}>{tg}</option>)}
+                {(tags[tab] ?? []).map((tg) => <option key={tg} value={tg}>{newsTagLabel(tg)}</option>)}
               </select>
               <input className="small" placeholder={t("搜尋標題")} aria-label={t("搜尋新聞標題")} onKeyDown={(e) => e.key === "Enter" && setQ((e.target as HTMLInputElement).value.trim())} />
               {ov?.news_sentiment != null && (

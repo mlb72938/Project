@@ -748,5 +748,20 @@
   "乖離率(20)": "Bias(20)",
   "收盤價偏離 20 日均線的百分比": "% deviation of the close from its 20-day moving average",
   "價格走勢": "Price",
-  "技術指標": "Technical indicators"
+  "技術指標": "Technical indicators",
+  "台股": "Taiwan stocks",
+  "美股": "US stocks",
+  "總經": "Macro",
+  "半導體": "Semiconductors",
+  "電動車": "EVs",
+  "金融": "Financials",
+  "生技醫療": "Biotech and medical",
+  "能源": "Energy",
+  "航運": "Shipping",
+  "主動式 ETF": "Active ETF",
+  "槓桿／反向 ETF": "Leveraged / inverse ETF",
+  "債券 ETF": "Bond ETF",
+  "期貨 ETF": "Futures ETF",
+  "國外股票 ETF": "Foreign equity ETF",
+  "國內股票 ETF": "Domestic equity ETF"
 }

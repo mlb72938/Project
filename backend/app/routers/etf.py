@@ -310,7 +310,7 @@ def holdings(
         holdings_crawler.ensure_fresh(db, info.code)  # 不在觀察清單的 ETF：快照太舊時更新
     v = holdings_svc.view(db, info.code, compare)
     if v is None:
-        return EtfHoldingsOut(code=info.code, supported=ok, note=note or "投信尚未公布持股")
+        return EtfHoldingsOut(code=info.code, supported=ok, note=note or tk("投信尚未公布持股"))
     return EtfHoldingsOut(supported=ok, note=note, **v)
 
 
@@ -371,7 +371,7 @@ def compare(
     sector_rows = [
         {
             "sector": k,
-            "label": etf_svc.SECTOR_LABEL.get(k, k),
+            "label": tr(etf_svc.SECTOR_LABEL.get(k, k)),
             **{p.symbol: p.sector_weights.get(k, 0) for p in profiles},
         }
         for k in sectors
@@ -381,7 +381,7 @@ def compare(
         for p in profiles:
             code = _code(p.symbol)
             for row in holdings_svc.industry_exposure(db, code) if code else []:
-                tw_sectors.setdefault(row["key"], {"sector": row["key"], "label": row["label"]})
+                tw_sectors.setdefault(row["key"], {"sector": row["key"], "label": tr(row["label"])})
                 tw_sectors[row["key"]][p.symbol] = row["weight"]
         if tw_sectors:
             sector_rows = [
@@ -430,6 +430,8 @@ def lookthrough(user: User = Depends(get_current_user), db: Session = Depends(ge
     total, etf_value = 0.0, 0.0
     conv = fx.Converter(db, user.base_currency)
 
+    others: set[str] = set()  # 「其他（ETF）」：ETF 未揭露或前十大以外的部分，不算重疊
+
     def add(sym, name, value, via):
         e = exposure.setdefault(sym, {"symbol": sym, "name": name, "value": 0.0, "via": {}})
         e["value"] += value
@@ -451,14 +453,16 @@ def lookthrough(user: User = Depends(get_current_user), db: Session = Depends(ge
                 add(c["symbol"], c["name"], value * c["weight"], p.symbol)
                 covered += c["weight"]
             if covered < 0.999:
-                label = "未揭露部分" if v.source == "issuer" else "前十大以外成分股"
-                add(f"其他（{p.symbol}）", label, value * (1 - covered), p.symbol)
+                label = tr("未揭露部分") if v.source == "issuer" else tr("前十大以外成分股")
+                other = tr("其他（{symbol}）", symbol=p.symbol)
+                others.add(other)
+                add(other, label, value * (1 - covered), p.symbol)
         else:
             add(h.asset.symbol, h.asset.name, value, "直接持有")
     rows = sorted(exposure.values(), key=lambda e: -e["value"])
     for r in rows:
         r["weight"] = r["value"] / total if total else 0
-    overlaps = [r for r in rows if len(r["via"]) > 1 and not r["symbol"].startswith("其他")]
+    overlaps = [r for r in rows if len(r["via"]) > 1 and r["symbol"] not in others]
     return LookthroughOut(
         base_currency=conv.base,
         total_value=total,

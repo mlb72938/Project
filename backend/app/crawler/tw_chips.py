@@ -22,6 +22,7 @@ from app.config import get_settings
 from app.crawler import http, validate
 from app.crawler.tw_market import _TAIPEI, CLOSED, HISTORY_INTERVAL, SECURITY_CODE
 from app.crawler.twse import number, roc_date
+from app.i18n import tk
 from app.models import TwChip, TwIndustryIndex
 
 logger = logging.getLogger(__name__)
@@ -232,7 +233,7 @@ def _twse_day(db: Session, d: date, need_inst: bool, need_margin: bool) -> tuple
                     "rows_low",
                     validate.ERROR,
                     d.isoformat(),
-                    f"上市法人買賣超只有 {len(rows)} 檔（正常約 1,300 檔），未寫入",
+                    tk("上市法人買賣超只有 {n} 檔（正常約 1,300 檔），未寫入").format(n=len(rows)),
                 )
                 validate.record(db, [issue])
             else:

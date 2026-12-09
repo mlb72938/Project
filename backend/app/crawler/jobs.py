@@ -21,26 +21,27 @@ from app.crawler import (
     twse,
 )
 from app.errors import describe
+from app.i18n import DEFAULT, tk, use_lang
 from app.models import Asset, CrawlRun, EtfProfile, Holding, NewsArticle, WatchlistItem
 from app.services import prices
 
 logger = logging.getLogger(__name__)
 
 MARKET_QUERIES = [
-    ("台股", "台股 大盤 when:3d", "zh"),
-    ("美股", "美股 華爾街 when:3d", "zh"),
-    ("總經", "Fed 利率 通膨 CPI when:7d", "zh"),
+    (tk("台股"), "台股 大盤 when:3d", "zh"),
+    (tk("美股"), "美股 華爾街 when:3d", "zh"),
+    (tk("總經"), "Fed 利率 通膨 CPI when:7d", "zh"),
     ("Global", "stock market today when:2d", "en"),
 ]
 
 INDUSTRY_TOPICS = [
-    ("半導體", "半導體 產業 趨勢 when:7d"),
+    (tk("半導體"), "半導體 產業 趨勢 when:7d"),
     ("AI", "AI 伺服器 產業 when:7d"),
-    ("電動車", "電動車 產業 when:7d"),
-    ("金融", "金控 銀行 獲利 when:7d"),
-    ("生技醫療", "生技 醫療 產業 when:7d"),
-    ("能源", "原油 能源 產業 when:7d"),
-    ("航運", "航運 運價 when:7d"),
+    (tk("電動車"), "電動車 產業 when:7d"),
+    (tk("金融"), "金控 銀行 獲利 when:7d"),
+    (tk("生技醫療"), "生技 醫療 產業 when:7d"),
+    (tk("能源"), "原油 能源 產業 when:7d"),
+    (tk("航運"), "航運 運價 when:7d"),
 ]
 
 
@@ -49,12 +50,14 @@ def _run(db: Session, job: str, fn: Callable[[], int]) -> CrawlRun:
     db.add(run)
     db.commit()
     try:
-        run.items = fn()
+        with use_lang(DEFAULT):  # 存檔的訊息一律中文，顯示時再依語言翻譯
+            run.items = fn()
         run.status = "success"
     except Exception as exc:
         db.rollback()
         logger.exception("爬蟲工作 %s 失敗", job)
-        run.status, run.error = "failed", describe(exc)[:2000]
+        with use_lang(DEFAULT):
+            run.status, run.error = "failed", describe(exc)[:2000]
     run.finished_at = datetime.now(UTC)
     db.commit()
     return run

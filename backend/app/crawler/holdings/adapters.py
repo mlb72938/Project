@@ -33,6 +33,7 @@ from app.crawler.holdings.base import (
     weekdays_back,
     ymd,
 )
+from app.i18n import tk
 
 
 class Yuanta(Adapter):
@@ -305,8 +306,8 @@ ADAPTERS: list[Adapter] = [Yuanta(), UniPresident(), Capital(), Fubon(), Kgi(), 
 
 # 已知無法自動抓取的投信（畫面上說明原因）
 UNSUPPORTED = {
-    "國泰": "國泰投信網站拒絕自動化存取",
-    "中信": "中信投信網站有機器人防護，不自動抓取",
+    "國泰": tk("國泰投信網站拒絕自動化存取"),
+    "中信": tk("中信投信網站有機器人防護，不自動抓取"),
 }
 
 
@@ -324,4 +325,4 @@ def unsupported_reason(issuer: str, name: str) -> str:
     for key, reason in UNSUPPORTED.items():
         if key in label:
             return reason
-    return "此投信尚未支援持股張數"
+    return tk("此投信尚未支援持股張數")

@@ -1,5 +1,6 @@
 import { t } from "../i18n";
 import type { News } from "../api";
+import { newsTagLabel } from "../labels";
 
 export function sentimentLabel(s: number) {
   if (s > 0.1) return { text: t("偏多"), cls: "up" };
@@ -26,7 +27,7 @@ export default function NewsList({ items, empty }: { items: News[]; empty?: stri
             <a href={n.url} target="_blank" rel="noopener noreferrer">{n.title}</a>
             <div className="news-meta">
               <span className={`tag ${s.cls}`}>{s.text}</span>
-              {n.tag && <span className="tag">{n.tag}</span>}
+              {n.tag && <span className="tag">{newsTagLabel(n.tag)}</span>}
               <span>{n.source}</span>
               <span>{timeAgo(n.published_at)}</span>
             </div>

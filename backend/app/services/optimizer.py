@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 
-from app.i18n import tk
+from app.i18n import tk, tr
 from app.services.analytics import TRADING_DAYS
 
 
@@ -154,15 +154,15 @@ def optimize(
     cov = rets.cov().values * TRADING_DAYS
 
     strategies: dict[str, tuple[str, np.ndarray]] = {
-        "min_variance": ("最小變異", min_variance(cov, max_w)),
-        "max_sharpe": ("最大夏普", max_sharpe(mu, cov, rf, max_w)),
-        "risk_parity": ("風險平價", risk_parity(cov, max_w)),
-        "equal_weight": ("等權重", np.full(n, 1 / n)),
+        "min_variance": (tr("最小變異"), min_variance(cov, max_w)),
+        "max_sharpe": (tr("最大夏普"), max_sharpe(mu, cov, rf, max_w)),
+        "risk_parity": (tr("風險平價"), risk_parity(cov, max_w)),
+        "equal_weight": (tr("等權重"), np.full(n, 1 / n)),
     }
     if current_weights:
         cw = np.array([current_weights.get(s, 0.0) for s in symbols])
         if cw.sum() > 0:
-            strategies = {"current": ("目前配置", cw / cw.sum()), **strategies}
+            strategies = {"current": (tr("目前配置"), cw / cw.sum()), **strategies}
 
     front = frontier(mu, cov, max_w)
     # 依風險偏好從前緣上挑選：保守 = 最小變異；穩健 = 最大夏普；積極 = 前緣 80% 波動位置
@@ -170,7 +170,7 @@ def optimize(
         vols = [p["vol"] for p in front]
         target_vol = vols[0] + 0.8 * (vols[-1] - vols[0])
         agg = min(front, key=lambda p: abs(p["vol"] - target_vol))
-        strategies["aggressive"] = ("積極（前緣高報酬端）", np.array(agg["weights"]))
+        strategies["aggressive"] = (tr("積極（前緣高報酬端）"), np.array(agg["weights"]))
 
     portfolios, curves = [], {}
     for key, (name, w) in strategies.items():
@@ -234,45 +234,80 @@ def portfolio_advice(result: dict, total_value: float | None) -> list[str]:
         hhi = sum(v * v for v in w.values())
         if top_w > 0.4:
             tips.append(
-                f"集中度偏高：{top_sym} 占 {top_w * 100:.0f}%，單一部位風險大，建議控制在 30~40% 以內。"
+                tr(
+                    "集中度偏高：{symbol} 占 {pct}，單一部位風險大，建議控制在 30~40% 以內。",
+                    symbol=top_sym,
+                    pct=f"{top_w * 100:.0f}%",
+                )
             )
+        eff = f"{1 / hhi:.1f}"
         tips.append(
-            f"有效持股數 {1 / hhi:.1f} 檔（1/HHI），{'分散程度不足' if 1 / hhi < 3 else '分散程度尚可'}。"
+            tr("有效持股數 {n} 檔（1/HHI），分散程度不足。", n=eff)
+            if 1 / hhi < 3
+            else tr("有效持股數 {n} 檔（1/HHI），分散程度尚可。", n=eff)
         )
         rc = cur["risk_contrib"]
         rc_sym, rc_v = max(rc.items(), key=lambda kv: kv[1])
         if rc_v > top_w + 0.1:
             tips.append(
-                f"{rc_sym} 權重 {w[rc_sym] * 100:.0f}% 卻貢獻 {rc_v * 100:.0f}% 的組合風險，是主要風險來源。"
+                tr(
+                    "{symbol} 權重 {weight} 卻貢獻 {risk} 的組合風險，是主要風險來源。",
+                    symbol=rc_sym,
+                    weight=f"{w[rc_sym] * 100:.0f}%",
+                    risk=f"{rc_v * 100:.0f}%",
+                )
             )
         if cur["sharpe"] is not None and best["sharpe"] is not None:
             gap = best["sharpe"] - cur["sharpe"]
             if gap > 0.2:
                 tips.append(
-                    f"目前配置夏普值 {cur['sharpe']:.2f}，低於最大夏普組合 {best['sharpe']:.2f}，"
-                    "位於效率前緣下方，有改善空間。"
+                    tr(
+                        "目前配置夏普值 {current}，低於最大夏普組合 {best}，"
+                        "位於效率前緣下方，有改善空間。",
+                        current=f"{cur['sharpe']:.2f}",
+                        best=f"{best['sharpe']:.2f}",
+                    )
                 )
             else:
-                tips.append("目前配置已接近效率前緣，風險報酬效率良好。")
+                tips.append(tr("目前配置已接近效率前緣，風險報酬效率良好。"))
         mv = ports["min_variance"]
         if cur["vol"] > mv["vol"] * 1.5:
             tips.append(
-                f"組合年化波動 {cur['vol'] * 100:.1f}%，最小變異組合僅 {mv['vol'] * 100:.1f}%；"
-                "若風險承受度較低，可往最小變異配置調整。"
+                tr(
+                    "組合年化波動 {current}，最小變異組合僅 {min}；"
+                    "若風險承受度較低，可往最小變異配置調整。",
+                    current=f"{cur['vol'] * 100:.1f}%",
+                    min=f"{mv['vol'] * 100:.1f}%",
+                )
             )
         if total_value:
             moves = sorted(
                 ((s, best["weights"][s] - w.get(s, 0)) for s in syms), key=lambda kv: kv[1]
             )
-            sells = [f"{s} {d * 100:.0f}%" for s, d in moves if d < -0.05]
-            buys = [f"{s} +{d * 100:.0f}%" for s, d in reversed(moves) if d > 0.05]
-            if sells or buys:
+            sep = tr("、")
+            sells = sep.join(f"{s} {d * 100:.0f}%" for s, d in moves if d < -0.05)
+            buys = sep.join(f"{s} +{d * 100:.0f}%" for s, d in reversed(moves) if d > 0.05)
+            if sells and buys:
                 tips.append(
-                    "若調整至最大夏普組合："
-                    + ("減碼 " + "、".join(sells) if sells else "")
-                    + ("；" if sells and buys else "")
-                    + ("加碼 " + "、".join(buys) if buys else "")
-                    + "（實際執行請考慮交易成本與稅負）。"
+                    tr(
+                        "若調整至最大夏普組合：減碼 {sells}；加碼 {buys}（實際執行請考慮交易成本與稅負）。",
+                        sells=sells,
+                        buys=buys,
+                    )
+                )
+            elif sells:
+                tips.append(
+                    tr(
+                        "若調整至最大夏普組合：減碼 {sells}（實際執行請考慮交易成本與稅負）。",
+                        sells=sells,
+                    )
+                )
+            elif buys:
+                tips.append(
+                    tr(
+                        "若調整至最大夏普組合：加碼 {buys}（實際執行請考慮交易成本與稅負）。",
+                        buys=buys,
+                    )
                 )
 
     corr = result["correlation"]
@@ -281,15 +316,18 @@ def portfolio_advice(result: dict, total_value: float | None) -> list[str]:
         avg = float(np.mean([c for _, _, c in pairs]))
         hi = [f"{a}/{b}({c:.2f})" for a, b, c in pairs if c > 0.85]
         tips.append(
-            f"資產間平均相關係數 {avg:.2f}，{'分散效果有限' if avg > 0.7 else '具分散效果'}。"
+            tr("資產間平均相關係數 {value}，分散效果有限。", value=f"{avg:.2f}")
+            if avg > 0.7
+            else tr("資產間平均相關係數 {value}，具分散效果。", value=f"{avg:.2f}")
         )
         if hi:
             tips.append(
-                "高度相關的組合："
-                + "、".join(hi[:5])
-                + "，可考慮保留其一並加入低相關資產（如債券、黃金）。"
+                tr(
+                    "高度相關的組合：{pairs}，可考慮保留其一並加入低相關資產（如債券、黃金）。",
+                    pairs=tr("、").join(hi[:5]),
+                )
             )
     tips.append(
-        "預期報酬以歷史平均估計，對期間非常敏感；建議搭配較長期間（3~5 年）並設定單一資產上限。"
+        tr("預期報酬以歷史平均估計，對期間非常敏感；建議搭配較長期間（3~5 年）並設定單一資產上限。")
     )
     return tips

@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.crawler import tw_market
+from app.i18n import tr
 from app.models import Asset, PriceBar, RatingCalibration, TwSecurity
 from app.services import analytics, rating, risk, sector
 
@@ -187,14 +188,18 @@ def summary(db: Session) -> dict | None:
     weeks = max((r.weeks for r in rows), default=0)
     symbols = max((r.symbols for r in rows), default=0)
     if reliable:
-        note = "技術面分數在回測中對未來報酬有顯著的正向預測力，但過去的表現不保證未來。"
+        note = tr("技術面分數在回測中對未來報酬有顯著的正向預測力，但過去的表現不保證未來。")
     elif weeks < MIN_WEEKS or symbols < MIN_PER_WEEK:
-        note = (
-            f"回測樣本不足（{symbols} 檔、{weeks} 週；至少需 {MIN_PER_WEEK} 檔、{MIN_WEEKS} 週），"
-            "預測力未經驗證，評分僅供參考。"
+        note = tr(
+            "回測樣本不足（{symbols} 檔、{weeks} 週；至少需 {min_symbols} 檔、{min_weeks} 週），"
+            "預測力未經驗證，評分僅供參考。",
+            symbols=symbols,
+            weeks=weeks,
+            min_symbols=MIN_PER_WEEK,
+            min_weeks=MIN_WEEKS,
         )
     else:
-        note = "回測中技術面分數對未來報酬沒有顯著的預測力，評分僅供參考。"
+        note = tr("回測中技術面分數對未來報酬沒有顯著的預測力，評分僅供參考。")
     return {
         "multipliers": mult,
         "factor_ic": {f: (by[f][63].ic if 63 in by.get(f, {}) else None) for f in by},
