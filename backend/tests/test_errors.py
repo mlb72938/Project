@@ -21,7 +21,9 @@ def test_describe_http_errors():
     assert describe(err) == "example.com 回應 503 服務暫時無法使用"
     assert describe(httpx.ReadTimeout("timed out", request=REQ)) == "example.com 連線逾時"
     dns = httpx.ConnectError("[Errno -3] Temporary failure in name resolution", request=REQ)
-    assert describe(dns) == "無法連線到 example.com：DNS 查詢失敗（找不到主機，請確認網路或 DNS 設定）"
+    assert (
+        describe(dns) == "無法連線到 example.com：DNS 查詢失敗（找不到主機，請確認網路或 DNS 設定）"
+    )
     assert describe(httpx.ConnectError("boom")).startswith("無法連線：網路錯誤（ConnectError）")
 
 
@@ -36,10 +38,14 @@ def test_describe_other_errors():
         "Failed to perform, curl: (6) Could not resolve host: query2.finance.yahoo.com. "
         "See https://curl.se/libcurl/c/libcurl-errors.html first for more details."
     )
-    assert describe(curl) == "DNS 查詢失敗（找不到 query2.finance.yahoo.com，請確認網路或 DNS 設定）"
+    assert (
+        describe(curl) == "DNS 查詢失敗（找不到 query2.finance.yahoo.com，請確認網路或 DNS 設定）"
+    )
     assert describe(KeyError("close")) == "未預期的錯誤（KeyError）：'close'"
     assert describe(ValueError()) == "未預期的錯誤（ValueError）"
-    assert describe(RuntimeError("共同交易日不足 60 天")) == "共同交易日不足 60 天"  # 中文訊息原樣保留
+    assert (
+        describe(RuntimeError("共同交易日不足 60 天")) == "共同交易日不足 60 天"
+    )  # 中文訊息原樣保留
 
 
 def test_humanize_rewrites_stored_english_errors():
@@ -73,7 +79,9 @@ def test_validation_errors_are_chinese(anon):
 
 
 def test_validation_errors_for_numbers_and_choices(client):
-    r = client.post("/api/portfolio/holdings", json={"symbol": "AAPL", "quantity": 0, "avg_cost": "x"})
+    r = client.post(
+        "/api/portfolio/holdings", json={"symbol": "AAPL", "quantity": 0, "avg_cost": "x"}
+    )
     assert r.status_code == 422
     assert r.json()["detail"] == "數量：需大於 0；平均成本：需為數字"
     r = client.patch("/api/auth/me", json={"base_currency": "GBP"})
@@ -102,4 +110,6 @@ def test_unexpected_errors_return_a_message():
         assert r.status_code == 500
         assert r.json() == {"detail": UNEXPECTED}  # 不外洩內部例外內容
     finally:
-        app.router.routes = [x for x in app.router.routes if getattr(x, "path", "") != "/_test/boom"]
+        app.router.routes = [
+            x for x in app.router.routes if getattr(x, "path", "") != "/_test/boom"
+        ]
