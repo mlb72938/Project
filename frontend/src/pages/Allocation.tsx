@@ -5,6 +5,7 @@ import {
 } from "recharts";
 import { api, type OptimizeResult, type StrategyPortfolio, num, pct } from "../api";
 import { AnimatedNumber, GrowBar, SkeletonBlock, Tabs, useTabParam } from "../components/motion";
+import { t, tk, tn, translated } from "../i18n";
 
 const TOOLTIP_STYLE = { background: "var(--panel)", border: "1px solid var(--border)", padding: ".5rem .75rem", borderRadius: 6 };
 const STRAT_COLOR: Record<string, string> = {
@@ -15,21 +16,21 @@ const STRAT_COLOR: Record<string, string> = {
   equal_weight: "var(--c2)",
   aggressive: "var(--c8)",
 };
-const STRAT_DESC: Record<string, string> = {
-  current: "依你目前持倉市值計算的權重",
-  min_variance: "保守：效率前緣上波動最低的組合",
-  max_sharpe: "穩健：每單位風險報酬最高（切線組合）",
-  risk_parity: "每項資產貢獻相同的風險，不依賴預期報酬",
-  equal_weight: "每項資產權重相同，最簡單的分散方式",
-  aggressive: "積極：效率前緣上偏高報酬、高波動的位置",
-};
-const PERIODS = [["1y", "1 年"], ["2y", "2 年"], ["3y", "3 年"], ["5y", "5 年"]] as const;
+const STRAT_DESC: Record<string, string> = translated({
+  current: tk("依你目前持倉市值計算的權重"),
+  min_variance: tk("保守：效率前緣上波動最低的組合"),
+  max_sharpe: tk("穩健：每單位風險報酬最高（切線組合）"),
+  risk_parity: tk("每項資產貢獻相同的風險，不依賴預期報酬"),
+  equal_weight: tk("每項資產權重相同，最簡單的分散方式"),
+  aggressive: tk("積極：效率前緣上偏高報酬、高波動的位置"),
+});
+const PERIODS = [["1y", tk("1 年")], ["2y", tk("2 年")], ["3y", tk("3 年")], ["5y", tk("5 年")]] as const;
 
 type View = "strategies" | "weights" | "backtest";
 const VIEWS: Array<[View, string]> = [
-  ["strategies", "策略比較"],
-  ["weights", "權重與調整"],
-  ["backtest", "回測與診斷"],
+  ["strategies", tk("策略比較")],
+  ["weights", tk("權重與調整")],
+  ["backtest", tk("回測與診斷")],
 ];
 const VIEW_KEYS = VIEWS.map(([k]) => k);
 
@@ -45,9 +46,9 @@ function ScatterTip({ active, payload }: { active?: boolean; payload?: Array<{ p
   return (
     <div style={TOOLTIP_STYLE}>
       {p.name && <b>{p.name}</b>}
-      <div>預期年化報酬 {p.y.toFixed(2)}%</div>
-      <div>年化波動 {p.x.toFixed(2)}%</div>
-      {p.sharpe != null && <div>夏普值 {p.sharpe.toFixed(2)}</div>}
+      <div>{t("預期年化報酬 {pct}%", { pct: p.y.toFixed(2) })}</div>
+      <div>{t("年化波動 {pct}%", { pct: p.x.toFixed(2) })}</div>
+      {p.sharpe != null && <div>{t("夏普值 {v}", { v: p.sharpe.toFixed(2) })}</div>}
     </div>
   );
 }
@@ -76,7 +77,7 @@ export default function Allocation() {
 
   const run = async (symbols = selected) => {
     if (symbols.length < 2) {
-      setError("請至少選擇 2 檔商品");
+      setError(t("請至少選擇 2 檔商品"));
       return;
     }
     setBusy(true);
@@ -115,7 +116,7 @@ export default function Allocation() {
   const current = ports.current;
 
   const cloud = useMemo(() => (data?.cloud ?? []).map((p) => toPt(p)), [data]);
-  const frontier = useMemo(() => (data?.frontier ?? []).map((p) => toPt(p, "效率前緣")), [data]);
+  const frontier = useMemo(() => (data?.frontier ?? []).map((p) => toPt(p, t("效率前緣"))), [data]);
   const assets = useMemo(() => (data?.assets ?? []).map((a) => toPt(a, a.symbol)), [data]);
 
   const weightRows = data?.symbols.map((s) => ({
@@ -127,38 +128,38 @@ export default function Allocation() {
   return (
     <section>
       <div className="title-row">
-        <h1>資產配置 · 效率前緣</h1>
-        <span className="muted">以現代投資組合理論（MPT）比較不同配置的風險與報酬</span>
+        <h1>{t("資產配置 · 效率前緣")}</h1>
+        <span className="muted">{t("以現代投資組合理論（MPT）比較不同配置的風險與報酬")}</span>
       </div>
 
       <div className="panel controls">
         <div>
-          <div className="label">商品（預設為目前持倉）</div>
+          <div className="label">{t("商品（預設為目前持倉）")}</div>
           <div className="chips">
             {universe.map((s) => (
               <button key={s} className={`chip ${selected.includes(s) ? "active" : ""}`} onClick={() => toggle(s)}>
                 {s}{held.includes(s) && " ●"}
               </button>
             ))}
-            <input className="small" placeholder="加入代號，如 TLT、GLD" value={extra}
+            <input className="small" placeholder={t("加入代號，如 TLT、GLD")} value={extra}
               onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addExtra()} />
           </div>
         </div>
         <div className="controls-row">
           <div>
-            <div className="label">估計期間</div>
+            <div className="label">{t("估計期間")}</div>
             <div className="segmented">
               {PERIODS.map(([k, l]) => (
-                <button key={k} className={k === period ? "active" : ""} onClick={() => setPeriod(k)}>{l}</button>
+                <button key={k} className={k === period ? "active" : ""} onClick={() => setPeriod(k)}>{t(l)}</button>
               ))}
             </div>
           </div>
           <div className="slider">
-            <div className="label">單一資產上限：<b>{(maxW * 100).toFixed(0)}%</b></div>
+            <div className="label">{tn("單一資產上限：{pct}", { pct: <b>{(maxW * 100).toFixed(0)}%</b> })}</div>
             <input type="range" min={0.1} max={1} step={0.05} value={maxW} onChange={(e) => setMaxW(Number(e.target.value))} />
           </div>
           <div className="spacer" />
-          <button onClick={() => run()} disabled={busy}>{busy ? "計算中…" : "計算最佳配置"}</button>
+          <button onClick={() => run()} disabled={busy}>{busy ? t("計算中…") : t("計算最佳配置")}</button>
         </div>
       </div>
       {error && <p className="error">{error}</p>}
@@ -167,30 +168,29 @@ export default function Allocation() {
       {data && (
         <div className={busy ? "dim" : "fade-in"}>
           <p className="muted small-text">
-            樣本：{data.start} ～ {data.end}（{data.observations} 個共同交易日），無風險利率 {pct(data.risk_free, 1)}，
-            單一資產上限 {pct(data.max_weight, 0)}。只做多、不含交易成本。
+            {t("樣本：{start} ～ {end}（{n} 個共同交易日），無風險利率 {rf}，單一資產上限 {max}。只做多、不含交易成本。", { start: data.start, end: data.end, n: data.observations, rf: pct(data.risk_free, 1), max: pct(data.max_weight, 0) })}
           </p>
 
           <Tabs tabs={VIEWS} value={view} onChange={setView} />
           <div className="tab-panel" key={view}>
             {view === "strategies" && (
               <>
-                <h2>效率前緣</h2>
+                <h2>{t("效率前緣")}</h2>
                 <div className="chart">
                   <ResponsiveContainer width="100%" height={440}>
                     <ScatterChart margin={{ top: 20, right: 30, bottom: 20, left: 10 }}>
                       <CartesianGrid stroke="var(--grid)" />
-                      <XAxis type="number" dataKey="x" name="年化波動" unit="%" tick={{ fontSize: 12 }} domain={["auto", "auto"]}
-                        label={{ value: "年化波動（風險）%", position: "insideBottom", offset: -10, fontSize: 12 }} />
-                      <YAxis type="number" dataKey="y" name="年化報酬" unit="%" tick={{ fontSize: 12 }} domain={["auto", "auto"]} width={60}
-                        label={{ value: "預期年化報酬 %", angle: -90, position: "insideLeft", fontSize: 12 }} />
+                      <XAxis type="number" dataKey="x" name={t("年化波動")} unit="%" tick={{ fontSize: 12 }} domain={["auto", "auto"]}
+                        label={{ value: t("年化波動（風險）%"), position: "insideBottom", offset: -10, fontSize: 12 }} />
+                      <YAxis type="number" dataKey="y" name={t("年化報酬")} unit="%" tick={{ fontSize: 12 }} domain={["auto", "auto"]} width={60}
+                        label={{ value: t("預期年化報酬 %"), angle: -90, position: "insideLeft", fontSize: 12 }} />
                       <ZAxis range={[18, 18]} />
                       <Tooltip content={<ScatterTip />} />
                       <Legend verticalAlign="top" height={30} />
-                      <Scatter name="隨機組合" data={cloud} fill="var(--muted)" fillOpacity={0.22} isAnimationActive={false} />
-                      <Scatter name="效率前緣" data={frontier} fill="var(--accent)" line={{ stroke: "var(--accent)", strokeWidth: 3 }}
+                      <Scatter name={t("隨機組合")} data={cloud} fill="var(--muted)" fillOpacity={0.22} isAnimationActive={false} />
+                      <Scatter name={t("效率前緣")} data={frontier} fill="var(--accent)" line={{ stroke: "var(--accent)", strokeWidth: 3 }}
                         shape={() => <g />} animationDuration={900} />
-                      <Scatter name="單一資產" data={assets} fill="var(--c6)"
+                      <Scatter name={t("單一資產")} data={assets} fill="var(--c6)"
                         shape={(p: { cx?: number; cy?: number }) => <rect x={(p.cx ?? 0) - 5} y={(p.cy ?? 0) - 5} width={10} height={10} fill="var(--c6)" />}>
                         <LabelList dataKey="name" position="right" fontSize={11} fill="var(--muted)" />
                       </Scatter>
@@ -205,10 +205,10 @@ export default function Allocation() {
                   </ResponsiveContainer>
                 </div>
                 <p className="muted small-text">
-                  灰點為 1,500 組隨機權重組合；藍線為效率前緣（相同風險下報酬最高的組合）。位於前緣下方代表承擔了相同風險卻得到較少報酬。點擊彩色圓點可查看該配置。
+                  {t("灰點為 1,500 組隨機權重組合；藍線為效率前緣（相同風險下報酬最高的組合）。位於前緣下方代表承擔了相同風險卻得到較少報酬。點擊彩色圓點可查看該配置。")}
                 </p>
 
-                <h2>配置策略比較</h2>
+                <h2>{t("配置策略比較")}</h2>
                 <div className="strategy-grid stagger">
                   {data.portfolios.map((p) => (
                     <button key={p.key} className={`strategy-card ${p.key === focus ? "active" : ""}`}
@@ -216,10 +216,10 @@ export default function Allocation() {
                       <b>{p.name}</b>
                       <small className="muted">{STRAT_DESC[p.key]}</small>
                       <div className="strategy-stats">
-                        <span>報酬<b className={p.ret >= 0 ? "up" : "down"}><AnimatedNumber value={p.ret} format={(v) => pct(v, 1)} /></b></span>
-                        <span>波動<b><AnimatedNumber value={p.vol} format={(v) => pct(v, 1)} /></b></span>
-                        <span>夏普值<b><AnimatedNumber value={p.sharpe ?? 0} format={(v) => v.toFixed(2)} /></b></span>
-                        <span>回撤<b className="down">{pct(p.max_drawdown, 1)}</b></span>
+                        <span>{t("報酬")}<b className={p.ret >= 0 ? "up" : "down"}><AnimatedNumber value={p.ret} format={(v) => pct(v, 1)} /></b></span>
+                        <span>{t("波動")}<b><AnimatedNumber value={p.vol} format={(v) => pct(v, 1)} /></b></span>
+                        <span>{t("夏普值")}<b><AnimatedNumber value={p.sharpe ?? 0} format={(v) => v.toFixed(2)} /></b></span>
+                        <span>{t("回撤")}<b className="down">{pct(p.max_drawdown, 1)}</b></span>
                       </div>
                     </button>
                   ))}
@@ -230,17 +230,17 @@ export default function Allocation() {
               <>
                 <div className="title-row" style={{ marginTop: "1rem" }}>
                   <label className="muted">
-                    比較的策略：
-                    <select value={focus} onChange={(e) => setFocus(e.target.value)} aria-label="比較的策略">
+                    {t("比較的策略：")}
+                    <select value={focus} onChange={(e) => setFocus(e.target.value)} aria-label={t("比較的策略")}>
                       {data.portfolios.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
                     </select>
                   </label>
-                  <span className="muted small-text">也可以在「策略比較」點選卡片或圖上的圓點切換。</span>
+                  <span className="muted small-text">{t("也可以在「策略比較」點選卡片或圖上的圓點切換。")}</span>
                 </div>
                 {focused && weightRows && (
                   <div className="grid2 wide-left">
                     <div>
-                      <h2>{focused.name}：權重 vs 風險貢獻</h2>
+                      <h2>{t("{name}：權重 vs 風險貢獻", { name: focused.name })}</h2>
                       <div className="chart">
                         <ResponsiveContainer width="100%" height={Math.max(220, weightRows.length * 44)}>
                           <BarChart data={weightRows} layout="vertical" margin={{ left: 10, right: 30 }}>
@@ -249,23 +249,23 @@ export default function Allocation() {
                             <YAxis type="category" dataKey="symbol" width={80} tick={{ fontSize: 12 }} />
                             <Tooltip formatter={(v) => `${Number(v).toFixed(1)}%`} contentStyle={TOOLTIP_STYLE} />
                             <Legend />
-                            <Bar dataKey="weight" name="資金權重" fill={STRAT_COLOR[focused.key]} radius={[0, 4, 4, 0]} animationDuration={700} />
-                            <Bar dataKey="risk" name="風險貢獻" fill="var(--c3)" fillOpacity={0.6} radius={[0, 4, 4, 0]} animationDuration={700} />
+                            <Bar dataKey="weight" name={t("資金權重")} fill={STRAT_COLOR[focused.key]} radius={[0, 4, 4, 0]} animationDuration={700} />
+                            <Bar dataKey="risk" name={t("風險貢獻")} fill="var(--c3)" fillOpacity={0.6} radius={[0, 4, 4, 0]} animationDuration={700} />
                           </BarChart>
                         </ResponsiveContainer>
                       </div>
-                      <p className="muted small-text">風險貢獻遠大於資金權重的資產，是組合波動的主要來源。</p>
+                      <p className="muted small-text">{t("風險貢獻遠大於資金權重的資產，是組合波動的主要來源。")}</p>
                     </div>
                     <div>
-                      <h2>調整建議（目前 → {focused.name}）</h2>
+                      <h2>{t("調整建議（目前 → {name}）", { name: focused.name })}</h2>
                       {!current ? (
-                        <p className="muted">所選商品不在持倉中，無法比較目前配置。</p>
+                        <p className="muted">{t("所選商品不在持倉中，無法比較目前配置。")}</p>
                       ) : focused.key === "current" ? (
-                        <p className="muted">請選擇其他策略來比較。</p>
+                        <p className="muted">{t("請選擇其他策略來比較。")}</p>
                       ) : (
                         <div className="table-wrap">
                           <table>
-                            <thead><tr><th>代號</th><th className="r">目前</th><th className="r">目標</th><th className="r">調整</th>{data.total_value && <th className="r">金額（{data.base_currency}）</th>}</tr></thead>
+                            <thead><tr><th>{t("代號")}</th><th className="r">{t("目前")}</th><th className="r">{t("目標")}</th><th className="r">{t("調整")}</th>{data.total_value && <th className="r">{t("金額（{currency}）", { currency: data.base_currency })}</th>}</tr></thead>
                             <tbody className="stagger-rows">
                               {data.symbols.map((s) => {
                                 const d = focused.weights[s] - (current.weights[s] ?? 0);
@@ -287,11 +287,11 @@ export default function Allocation() {
                   </div>
                 )}
 
-                <h2>各策略權重一覽</h2>
+                <h2>{t("各策略權重一覽")}</h2>
                 <div className="table-wrap">
                   <table>
                     <thead>
-                      <tr><th>代號</th>{data.portfolios.map((p) => <th key={p.key} className="r" style={{ color: STRAT_COLOR[p.key] }}>{p.name}</th>)}</tr>
+                      <tr><th>{t("代號")}</th>{data.portfolios.map((p) => <th key={p.key} className="r" style={{ color: STRAT_COLOR[p.key] }}>{p.name}</th>)}</tr>
                     </thead>
                     <tbody>
                       {data.symbols.map((s) => (
@@ -312,7 +312,7 @@ export default function Allocation() {
             )}
             {view === "backtest" && (
               <>
-                <h2>歷史回測（每日再平衡，起點 = 1）</h2>
+                <h2>{t("歷史回測（每日再平衡，起點 = 1）")}</h2>
                 <div className="chart">
                   <ResponsiveContainer width="100%" height={320}>
                     <LineChart data={data.backtest}>
@@ -328,11 +328,11 @@ export default function Allocation() {
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
-                <p className="muted small-text">回測使用與最佳化相同的歷史資料（樣本內），結果必然偏樂觀，不代表未來績效。</p>
+                <p className="muted small-text">{t("回測使用與最佳化相同的歷史資料（樣本內），結果必然偏樂觀，不代表未來績效。")}</p>
 
-                <h2>投資組合診斷與建議</h2>
+                <h2>{t("投資組合診斷與建議")}</h2>
                 <ul className="signals stagger">{data.advice.map((a) => <li key={a}>{a}</li>)}</ul>
-                <p className="disclaimer">以上配置由數學最佳化自動產生，僅供學習參考，不構成任何投資建議。</p>
+                <p className="disclaimer">{t("以上配置由數學最佳化自動產生，僅供學習參考，不構成任何投資建議。")}</p>
               </>
             )}
           </div>

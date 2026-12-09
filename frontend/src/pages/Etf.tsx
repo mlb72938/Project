@@ -7,6 +7,7 @@ import { GrowBar, Segmented, SkeletonBlock, Tabs, useTabParam } from "../compone
 import PeriodPicker from "../components/PeriodPicker";
 import TwEtfDetail from "../components/TwEtfDetail";
 import { ActiveEtfMoves } from "../components/TwMarket";
+import { t, tk, tn } from "../i18n";
 
 const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
 const QUICK = ["0050.TW", "006208.TW", "00878.TW", "0056.TW", "00679B.TWO", "SPY", "VOO", "QQQ", "VTI", "SCHD"];
@@ -14,11 +15,11 @@ const TOOLTIP_STYLE = { background: "var(--panel)", border: "1px solid var(--bor
 
 type View = "compare" | "holdings" | "performance" | "official" | "moves";
 const VIEWS: Array<[View, string]> = [
-  ["compare", "比較"],
-  ["holdings", "成分股"],
-  ["performance", "績效"],
-  ["official", "官方資料"],
-  ["moves", "持股動向"],
+  ["compare", tk("比較")],
+  ["holdings", tk("成分股")],
+  ["performance", tk("績效")],
+  ["official", tk("官方資料")],
+  ["moves", tk("持股動向")],
 ];
 const VIEW_KEYS = VIEWS.map(([k]) => k);
 
@@ -56,7 +57,7 @@ export default function Etf() {
 
   const run = async () => {
     if (selected.length < 2) {
-      setError("請至少選擇 2 檔 ETF");
+      setError(t("請至少選擇 2 檔 ETF"));
       return;
     }
     setBusy(true);
@@ -105,45 +106,50 @@ export default function Etf() {
     if (best) {
       const [a, b, v] = best;
       const full = [a, b].every((s) => data.profiles.find((p) => p.symbol === s)?.holdings_source === "issuer");
-      const basis = full ? `完整持股（共同持有 ${data.common?.[a]?.[b] ?? 0} 檔）` : "前十大持股";
+      const basis = full ? t("完整持股（共同持有 {n} 檔）", { n: data.common?.[a]?.[b] ?? 0 }) : t("前十大持股");
       out.push(v >= 0.3
-        ? `${a} 與 ${b} ${basis}重疊 ${pct(v, 0)}，同時持有的分散效果有限，可擇一保留。`
-        : `重疊最高的是 ${a} 與 ${b}（${basis}，${pct(v, 0)}），整體重疊不高，組合起來有分散效果。`);
+        ? t("{a} 與 {b} {basis}重疊 {pct}，同時持有的分散效果有限，可擇一保留。", { a, b, basis, pct: pct(v, 0) })
+        : t("重疊最高的是 {a} 與 {b}（{basis}，{pct}），整體重疊不高，組合起來有分散效果。", { a, b, basis, pct: pct(v, 0) }));
     }
     const withFee = data.profiles.filter((p) => p.expense_ratio != null);
     if (withFee.length >= 2) {
       const cheap = withFee.reduce((m, p) => ((p.expense_ratio ?? 1) < (m.expense_ratio ?? 1) ? p : m));
       const dear = withFee.reduce((m, p) => ((p.expense_ratio ?? 0) > (m.expense_ratio ?? 0) ? p : m));
-      out.push(`內扣費用最低：${cheap.symbol}（${pct(cheap.expense_ratio, 2)}）；最高：${dear.symbol}（${pct(dear.expense_ratio, 2)}）。長期持有時費用差距會複利放大。`);
+      out.push(t("內扣費用最低：{cheap}（{cheapPct}）；最高：{dear}（{dearPct}）。長期持有時費用差距會複利放大。", { cheap: cheap.symbol, cheapPct: pct(cheap.expense_ratio, 2), dear: dear.symbol, dearPct: pct(dear.expense_ratio, 2) }));
     }
     // 台股 ETF 官方資料：折溢價與配息
     for (const p of data.profiles) {
       const prem = p.tw?.premium_pct;
       if (prem != null && Math.abs(prem) >= 1)
-        out.push(`${p.symbol} 目前${prem > 0 ? "溢價" : "折價"} ${Math.abs(prem).toFixed(2)}%，市價${prem > 0 ? "高於" : "低於"}淨值；${prem > 0 ? "此時買進的成本較高，" : ""}可等折溢價收斂再交易。`);
+        out.push(prem > 0
+          ? t("{symbol} 目前溢價 {pct}%，市價高於淨值；此時買進的成本較高，可等折溢價收斂再交易。", { symbol: p.symbol, pct: prem.toFixed(2) })
+          : t("{symbol} 目前折價 {pct}%，市價低於淨值；可等折溢價收斂再交易。", { symbol: p.symbol, pct: Math.abs(prem).toFixed(2) }));
     }
     for (const p of data.profiles) {
       const ch = p.tw?.units_change;
       if (ch && p.tw?.units)
-        out.push(`${p.symbol} 最近一個交易日淨${ch > 0 ? "申購" : "買回"} ${num(Math.abs(ch) / 1000, 0)} 張（占已發行 ${pct(Math.abs(ch) / (p.tw.units - ch), 2)}）。`);
+      {
+        const v = { symbol: p.symbol, lots: num(Math.abs(ch) / 1000, 0), pct: pct(Math.abs(ch) / (p.tw.units - ch), 2) };
+        out.push(ch > 0 ? t("{symbol} 最近一個交易日淨申購 {lots} 張（占已發行 {pct}）。", v) : t("{symbol} 最近一個交易日淨買回 {lots} 張（占已發行 {pct}）。", v));
+      }
     }
     const withYield = data.profiles.filter((p) => p.tw?.dividend_yield != null && (p.tw?.dividend_12m ?? 0) > 0);
     if (withYield.length >= 2) {
       const top = withYield.reduce((m, p) => ((p.tw!.dividend_yield ?? 0) > (m.tw!.dividend_yield ?? 0) ? p : m));
-      out.push(`近 12 個月殖利率最高：${top.symbol}（${pct(top.tw!.dividend_yield, 2)}）。配息會從淨值扣除，請同時比較含息總報酬。`);
+      out.push(t("近 12 個月殖利率最高：{symbol}（{pct}）。配息會從淨值扣除，請同時比較含息總報酬。", { symbol: top.symbol, pct: pct(top.tw!.dividend_yield, 2) }));
     }
     const issuer = data.profiles.filter((p) => p.holdings_source === "issuer").map((p) => p.symbol);
     if (issuer.length)
-      out.push(`${issuer.join("、")} 使用投信公布的完整持股張數（不只前十大），重疊度與穿透分析較準確。`);
+      out.push(t("{symbols} 使用投信公布的完整持股張數（不只前十大），重疊度與穿透分析較準確。", { symbols: issuer.join(t("、")) }));
     const noHoldings = data.profiles.filter((p) => p.holdings.length === 0).map((p) => p.symbol);
     if (noHoldings.length)
-      out.push(`${noHoldings.join("、")} 沒有成分股資料（Yahoo 未提供，常見於債券 ETF），重疊度以 0 計，僅供參考。`);
+      out.push(t("{symbols} 沒有成分股資料（Yahoo 未提供，常見於債券 ETF），重疊度以 0 計，僅供參考。", { symbols: noHoldings.join(t("、")) }));
     const conc = data.profiles.reduce((m, p) => ((p.top1_weight ?? 0) > (m.top1_weight ?? 0) ? p : m));
     if ((conc.top1_weight ?? 0) > 0.25)
-      out.push(`${conc.symbol} 最大持股占 ${pct(conc.top1_weight, 0)}，個股集中度高，表現會高度受單一公司影響。`);
+      out.push(t("{symbol} 最大持股占 {pct}，個股集中度高，表現會高度受單一公司影響。", { symbol: conc.symbol, pct: pct(conc.top1_weight, 0) }));
     const m = data.metrics;
     const bestSharpe = Object.entries(m).sort((x, y) => y[1].sharpe_ratio - x[1].sharpe_ratio)[0];
-    if (bestSharpe) out.push(`此期間風險調整後報酬最佳：${bestSharpe[0]}（夏普值 ${bestSharpe[1].sharpe_ratio.toFixed(2)}）。`);
+    if (bestSharpe) out.push(t("此期間風險調整後報酬最佳：{symbol}（夏普值 {v}）。", { symbol: bestSharpe[0], v: bestSharpe[1].sharpe_ratio.toFixed(2) }));
     return out;
   }, [data]);
 
@@ -152,8 +158,8 @@ export default function Etf() {
   return (
     <section>
       <div className="title-row">
-        <h1>ETF 比較工具</h1>
-        <span className="muted">自動抓取成分股、產業配置與費用率；台股 ETF 另有證交所的淨值、折溢價、受益人數與配息</span>
+        <h1>{t("ETF 比較工具")}</h1>
+        <span className="muted">{t("自動抓取成分股、產業配置與費用率；台股 ETF 另有證交所的淨值、折溢價、受益人數與配息")}</span>
       </div>
 
       <Tabs tabs={VIEWS} value={view} onChange={setView} />
@@ -162,22 +168,22 @@ export default function Etf() {
           <>
             <div className="panel controls">
               <div>
-                <div className="label">選擇 2～5 檔 ETF</div>
+                <div className="label">{t("選擇 2～5 檔 ETF")}</div>
                 <div className="chips">
                   {pool.map((s) => (
                     <button key={s} className={`chip ${selected.includes(s) ? "active" : ""}`} onClick={() => toggle(s)}>{s}</button>
                   ))}
-                  <input className="small" placeholder="其他代號，如 00919、00679B、VT" value={extra}
-                    onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addExtra()} aria-label="加入 ETF 代號" />
+                  <input className="small" placeholder={t("其他代號，如 00919、00679B、VT")} value={extra}
+                    onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addExtra()} aria-label={t("加入 ETF 代號")} />
                 </div>
               </div>
               <div className="controls-row">
                 <div>
-                  <div className="label">績效期間</div>
+                  <div className="label">{t("績效期間")}</div>
                   <PeriodPicker value={period} onChange={setPeriod} />
                 </div>
                 <div className="spacer" />
-                <button onClick={run} disabled={busy}>{busy ? "抓取中…" : "開始比較"}</button>
+                <button onClick={run} disabled={busy}>{busy ? t("抓取中…") : t("開始比較")}</button>
               </div>
             </div>
             {error && <p className="error">{error}</p>}
@@ -193,28 +199,28 @@ export default function Etf() {
                           style={{ borderTopColor: COLORS[i] }} onClick={() => setFocus(p.symbol)}>
                           <div className="factor-head">
                             <b>{p.symbol}</b>
-                            {p.data_source === "demo" && <span className="badge">模擬</span>}
+                            {p.data_source === "demo" && <span className="badge">{t("模擬")}</span>}
                           </div>
                           <small className="muted ellipsis">{p.name}</small>
                           <dl>
-                            {p.tw?.index_name && <><dt>追蹤指數</dt><dd className="ellipsis" title={p.tw.index_name}>{p.tw.index_name}</dd></>}
-                            <dt>內扣費用</dt><dd>{pct(p.expense_ratio, 2)}</dd>
-                            <dt>規模</dt><dd>{money(p.total_assets)}</dd>
+                            {p.tw?.index_name && <><dt>{t("追蹤指數")}</dt><dd className="ellipsis" title={p.tw.index_name}>{p.tw.index_name}</dd></>}
+                            <dt>{t("內扣費用")}</dt><dd>{pct(p.expense_ratio, 2)}</dd>
+                            <dt>{t("規模")}</dt><dd>{money(p.total_assets)}</dd>
                             {p.tw && <>
-                              <dt>淨值</dt><dd>{num(p.tw.nav, 2)}</dd>
-                              <dt>折溢價</dt><dd className={tone(p.tw.premium_pct)}>{p.tw.premium_pct == null ? "—" : `${p.tw.premium_pct > 0 ? "+" : ""}${p.tw.premium_pct.toFixed(2)}%`}</dd>
-                              {p.tw.units != null && <><dt>已發行</dt><dd>{num(p.tw.units / 1000, 0)} 張</dd></>}
-                              {p.tw.units_change != null && <><dt>當日申贖</dt><dd className={tone(p.tw.units_change)}>{signed(p.tw.units_change / 1000)} 張</dd></>}
-                              {p.tw.holders != null && <><dt>受益人數</dt><dd>{num(p.tw.holders, 0)}</dd></>}
-                              {p.tw.dividends.length > 0 && <><dt>近 12 月配息</dt><dd>{num(p.tw.dividend_12m, 2)}（{pct(p.tw.dividend_yield, 2)}）</dd></>}
+                              <dt>{t("淨值")}</dt><dd>{num(p.tw.nav, 2)}</dd>
+                              <dt>{t("折溢價")}</dt><dd className={tone(p.tw.premium_pct)}>{p.tw.premium_pct == null ? "—" : `${p.tw.premium_pct > 0 ? "+" : ""}${p.tw.premium_pct.toFixed(2)}%`}</dd>
+                              {p.tw.units != null && <><dt>{t("已發行")}</dt><dd>{t("{n} 張", { n: num(p.tw.units / 1000, 0) })}</dd></>}
+                              {p.tw.units_change != null && <><dt>{t("當日申贖")}</dt><dd className={tone(p.tw.units_change)}>{t("{n} 張", { n: signed(p.tw.units_change / 1000) })}</dd></>}
+                              {p.tw.holders != null && <><dt>{t("受益人數")}</dt><dd>{num(p.tw.holders, 0)}</dd></>}
+                              {p.tw.dividends.length > 0 && <><dt>{t("近 12 月配息")}</dt><dd>{t("{amount}（{pct}）", { amount: num(p.tw.dividend_12m, 2), pct: pct(p.tw.dividend_yield, 2) })}</dd></>}
                             </>}
-                            <dt>周轉率</dt><dd>{pct(p.turnover, 0)}</dd>
-                            <dt>前十大占比</dt><dd>{pct(p.top10_weight, 1)}</dd>
-                            <dt>最大持股</dt><dd>{pct(p.top1_weight, 1)}</dd>
+                            <dt>{t("周轉率")}</dt><dd>{pct(p.turnover, 0)}</dd>
+                            <dt>{t("前十大占比")}</dt><dd>{pct(p.top10_weight, 1)}</dd>
+                            <dt>{t("最大持股")}</dt><dd>{pct(p.top1_weight, 1)}</dd>
                           </dl>
                           <small className="muted ellipsis">
                             {p.family || "—"}
-                            {p.tw && ` · ${p.tw.market === "TPEx" ? "上櫃" : "上市"}${p.tw.category ? ` · ${p.tw.category}` : ""}`}
+                            {p.tw && ` · ${p.tw.market === "TPEx" ? t("上櫃") : t("上市")}${p.tw.category ? ` · ${p.tw.category}` : ""}`}
                           </small>
                         </button>
                       ))}
@@ -224,7 +230,7 @@ export default function Etf() {
 
                     <div className="grid2">
                       <div>
-                        <h2>持股重疊度</h2>
+                        <h2>{t("持股重疊度")}</h2>
                         <div className="table-wrap">
                           <table className="corr">
                             <thead><tr><th></th>{data.symbols.map((s) => <th key={s}>{s}</th>)}</tr></thead>
@@ -238,7 +244,7 @@ export default function Etf() {
                                     return (
                                       <td key={c} style={{ background: r === c ? "var(--panel-2)" : overlapColor(v) }}>
                                         {r === c ? "—" : pct(v, 0)}
-                                        {r !== c && n != null && <small className="muted overlap-count">{n} 檔</small>}
+                                        {r !== c && n != null && <small className="muted overlap-count">{t("{n} 檔", { n })}</small>}
                                       </td>
                                     );
                                   })}
@@ -248,20 +254,20 @@ export default function Etf() {
                           </table>
                         </div>
                         <p className="muted small-text">
-                          重疊度 = 兩檔共同持股的權重取較小者加總；下方數字為共同持有的成分股檔數。
+                          {t("重疊度 = 兩檔共同持股的權重取較小者加總；下方數字為共同持有的成分股檔數。")}
                           {data.profiles.every((p) => p.holdings_source === "issuer")
-                            ? "台股 ETF 以投信公布的完整持股張數換算。"
-                            : "Yahoo 只提供前十大持股，這些 ETF 的實際重疊可能更高。"}
+                            ? t("台股 ETF 以投信公布的完整持股張數換算。")
+                            : t("Yahoo 只提供前十大持股，這些 ETF 的實際重疊可能更高。")}
                         </p>
                       </div>
                       <div>
-                        <h2>{focused?.symbol} 前十大持股{focused?.holdings_source === "issuer" && <small className="muted">（完整持股共 {focused.holdings.length} 檔，投信公布 {focused.holdings_as_of}）</small>}</h2>
+                        <h2>{t("{symbol} 前十大持股", { symbol: focused?.symbol ?? "" })}{focused?.holdings_source === "issuer" && <small className="muted">{t("（完整持股共 {n} 檔，投信公布 {date}）", { n: focused.holdings.length, date: focused.holdings_as_of ?? "" })}</small>}</h2>
                         <div className="panel holdings-list">
                           {focused?.holdings.slice(0, 10).map((h) => (
                             <div key={h.symbol} className="holding-row">
                               <span className="mono">{h.symbol}</span>
                               <span className="muted ellipsis">{h.name}</span>
-                              <span className="r">{h.lots != null ? `${num(h.lots, 0)} 張 · ` : ""}{pct(h.weight, 2)}</span>
+                              <span className="r">{h.lots != null ? `${t("{n} 張", { n: num(h.lots, 0) })} · ` : ""}{pct(h.weight, 2)}</span>
                               <GrowBar value={h.weight} max={Math.max(...(focused?.holdings.map((x) => x.weight) ?? [1]))} />
                             </div>
                           ))}
@@ -273,10 +279,10 @@ export default function Etf() {
                 {view === "holdings" && (
                   <>
                     <div className="title-row" style={{ marginTop: "1.5rem" }}>
-                      <h2 style={{ margin: 0 }}>成分股對照</h2>
+                      <h2 style={{ margin: 0 }}>{t("成分股對照")}</h2>
                       <div className="spacer" />
                       <label className="muted small-text">
-                        <input type="checkbox" checked={onlyCommon} onChange={(e) => setOnlyCommon(e.target.checked)} /> 只看共同持有
+                        <input type="checkbox" checked={onlyCommon} onChange={(e) => setOnlyCommon(e.target.checked)} /> {t("只看共同持有")}
                       </label>
                     </div>
                     <p className="muted small-text">
@@ -284,11 +290,11 @@ export default function Etf() {
                         const full = data.profiles.filter((p) => p.holdings_source === "issuer").map((p) => p.symbol);
                         const top = data.profiles.filter((p) => p.holdings_source !== "issuer").map((p) => p.symbol);
                         return [
-                          full.length ? `${full.join("、")}：投信公布的完整持股（權重與張數）` : "",
-                          top.length ? `${top.join("、")}：只有 Yahoo 前十大比例` : "",
-                        ].filter(Boolean).join("；");
+                          full.length ? t("{symbols}：投信公布的完整持股（權重與張數）", { symbols: full.join(t("、")) }) : "",
+                          top.length ? t("{symbols}：只有 Yahoo 前十大比例", { symbols: top.join(t("、")) }) : "",
+                        ].filter(Boolean).join(t("；"));
                       })()}
-                      。共 {data.holdings.length} 檔成分股，{data.holdings.filter((h) => h.count > 1).length} 檔被兩檔以上持有。
+                      {t("。共 {n} 檔成分股，{common} 檔被兩檔以上持有。", { n: data.holdings.length, common: data.holdings.filter((h) => h.count > 1).length })}
                     </p>
                     {(() => {
                       const rows = data.holdings.filter((h) => !onlyCommon || h.count > 1);
@@ -298,7 +304,7 @@ export default function Etf() {
                           <div className="table-wrap">
                             <table>
                               <thead>
-                                <tr><th>股票</th><th>名稱</th>{data.symbols.map((s, i) => <th key={s} className="r" style={{ color: COLORS[i] }}>{s}</th>)}<th className="r">共同持有</th></tr>
+                                <tr><th>{t("股票")}</th><th>{t("名稱")}</th>{data.symbols.map((s, i) => <th key={s} className="r" style={{ color: COLORS[i] }}>{s}</th>)}<th className="r">{t("共同持有")}</th></tr>
                               </thead>
                               <tbody className="stagger-rows">
                                 {shown.map((h) => (
@@ -308,11 +314,11 @@ export default function Etf() {
                                     {data.symbols.map((s, i) => (
                                       <td key={s} className="r weight-cell">
                                         {h.weights[s] != null ? pct(h.weights[s], 2) : <span className="muted">—</span>}
-                                        {h.lots?.[s] != null && <small className="muted lots-cell">{num(h.lots[s], 0)} 張</small>}
+                                        {h.lots?.[s] != null && <small className="muted lots-cell">{t("{n} 張", { n: num(h.lots[s], 0) })}</small>}
                                         {h.weights[s] != null && <GrowBar value={h.weights[s]} max={0.3} color={COLORS[i]} />}
                                       </td>
                                     ))}
-                                    <td className="r">{h.count > 1 ? <span className="badge">{h.count} 檔</span> : ""}</td>
+                                    <td className="r">{h.count > 1 ? <span className="badge">{t("{n} 檔", { n: h.count })}</span> : ""}</td>
                                   </tr>
                                 ))}
                               </tbody>
@@ -320,7 +326,7 @@ export default function Etf() {
                           </div>
                           {rows.length > 30 && (
                             <button className="ghost" onClick={() => setShowAll((v) => !v)}>
-                              {showAll ? "收合" : `顯示全部 ${rows.length} 檔`}
+                              {showAll ? t("收合") : t("顯示全部 {n} 檔", { n: rows.length })}
                             </button>
                           )}
                         </>
@@ -329,7 +335,7 @@ export default function Etf() {
 
                     {data.sectors.length > 0 && (
                       <>
-                        <h2>產業配置</h2>
+                        <h2>{t("產業配置")}</h2>
                         <div className="chart">
                           <ResponsiveContainer width="100%" height={Math.max(280, data.sectors.length * 34)}>
                             <BarChart data={data.sectors.map((r) => ({ ...r, ...Object.fromEntries(data.symbols.map((s) => [s, Number(r[s]) * 100])) }))}
@@ -349,11 +355,11 @@ export default function Etf() {
                 )}
                 {view === "performance" && (
                   <>
-                    {data.normalized.length === 0 && <p className="muted">這段期間沒有共同的交易日，無法比較績效。</p>}
+                    {data.normalized.length === 0 && <p className="muted">{t("這段期間沒有共同的交易日，無法比較績效。")}</p>}
                     {data.normalized.length > 0 && (
                       <div className="grid2 wide-left">
                         <div>
-                          <h2>累積績效（起點 = 100）</h2>
+                          <h2>{t("累積績效（起點 = 100）")}</h2>
                           <div className="chart">
                             <ResponsiveContainer width="100%" height={300}>
                               <LineChart data={data.normalized}>
@@ -368,10 +374,10 @@ export default function Etf() {
                           </div>
                         </div>
                         <div>
-                          <h2>風險報酬</h2>
+                          <h2>{t("風險報酬")}</h2>
                           <div className="table-wrap">
                             <table>
-                              <thead><tr><th>ETF</th><th className="r">報酬</th><th className="r">波動</th><th className="r">夏普值</th><th className="r">回撤</th></tr></thead>
+                              <thead><tr><th>ETF</th><th className="r">{t("報酬")}</th><th className="r">{t("波動")}</th><th className="r">{t("夏普值")}</th><th className="r">{t("回撤")}</th></tr></thead>
                               <tbody>
                                 {data.symbols.filter((s) => data.metrics[s]).map((s) => {
                                   const m = data.metrics[s];
@@ -400,34 +406,34 @@ export default function Etf() {
         )}
         {view === "moves" && (
           <>
-            <h2>哪些 ETF 持有這檔股票？</h2>
+            <h2>{t("哪些 ETF 持有這檔股票？")}</h2>
             <div className="toolbar">
-              <input placeholder="股票代號，如 2330.TW、NVDA" value={holderQ} onChange={(e) => setHolderQ(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && lookup()} aria-label="股票代號" />
-              <button onClick={lookup}>查詢</button>
+              <input placeholder={t("股票代號，如 2330.TW、NVDA")} value={holderQ} onChange={(e) => setHolderQ(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && lookup()} aria-label={t("股票代號")} />
+              <button onClick={lookup}>{t("查詢")}</button>
             </div>
             {holders && (
-              holders.length === 0 ? <p className="muted">在已抓取的 ETF 中找不到。台股 ETF 以投信公布的完整持股比對；其他 ETF 只比對前十大持股。</p> : (
+              holders.length === 0 ? <p className="muted">{t("在已抓取的 ETF 中找不到。台股 ETF 以投信公布的完整持股比對；其他 ETF 只比對前十大持股。")}</p> : (
                 <>
                   {holders.some((h) => h.lots != null) && (
                     <p className="muted small-text">
-                      台股 ETF 合計持有 <b>{num(holders.reduce((s, h) => s + (h.lots ?? 0), 0), 0)}</b> 張
+                      {tn("台股 ETF 合計持有 {n} 張", { n: <b>{num(holders.reduce((s, h) => s + (h.lots ?? 0), 0), 0)}</b> })}
                       {holders.some((h) => h.active_lots != null) &&
-                        `（最近一期主動增減 ${signed(holders.reduce((s, h) => s + (h.active_lots ?? 0), 0))} 張）`}
+                        t("（最近一期主動增減 {n} 張）", { n: signed(holders.reduce((s, h) => s + (h.active_lots ?? 0), 0)) })}
                     </p>
                   )}
                   <div className="table-wrap">
                     <table>
-                      <thead><tr><th>ETF</th><th>名稱</th><th className="r">持有張數</th><th className="r">主動增減（張）</th><th className="r">權重</th><th>資料</th></tr></thead>
+                      <thead><tr><th>ETF</th><th>{t("名稱")}</th><th className="r">{t("持有張數")}</th><th className="r">{t("主動增減（張）")}</th><th className="r">{t("權重")}</th><th>{t("資料")}</th></tr></thead>
                       <tbody className="stagger-rows">
                         {holders.map((h) => (
                           <tr key={h.etf}>
                             <td>{h.etf}</td>
                             <td className="muted">{h.name}</td>
-                            <td className="r">{h.lots != null ? num(h.lots, 0) : h.shares != null ? `${num(h.shares, 0)} 股` : "—"}</td>
+                            <td className="r">{h.lots != null ? num(h.lots, 0) : h.shares != null ? t("{n} 股", { n: num(h.shares, 0) }) : "—"}</td>
                             <td className={`r ${tone(h.active_lots)}`}>{signed(h.active_lots)}</td>
                             <td className="r">{pct(h.weight, 2)}</td>
-                            <td className="muted small-text">{h.source === "issuer" ? `投信 ${h.as_of ?? ""}` : "Yahoo 前十大"}</td>
+                            <td className="muted small-text">{h.source === "issuer" ? t("投信 {date}", { date: h.as_of ?? "" }) : t("Yahoo 前十大")}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -448,14 +454,14 @@ export default function Etf() {
 function OfficialData({ profiles, focus, onFocus }: { profiles: EtfCompare["profiles"]; focus: string | null; onFocus: (s: string) => void }) {
   const tw = profiles.filter((p) => p.tw);
   if (tw.length === 0) {
-    return <p className="muted">所選的 ETF 都不是台股 ETF，沒有證交所與投信公布的申贖、持股張數資料。</p>;
+    return <p className="muted">{t("所選的 ETF 都不是台股 ETF，沒有證交所與投信公布的申贖、持股張數資料。")}</p>;
   }
   const current = tw.find((p) => p.symbol === focus)?.symbol ?? tw[0].symbol;
   return (
     <>
       {tw.length > 1 && (
         <div className="title-row" style={{ marginTop: "1rem" }}>
-          <Segmented label="選擇 ETF" options={tw.map((p) => [p.symbol, p.symbol] as [string, string])} value={current} onChange={onFocus} />
+          <Segmented label={tk("選擇 ETF")} options={tw.map((p) => [p.symbol, p.symbol] as [string, string])} value={current} onChange={onFocus} />
         </div>
       )}
       <TwEtfDetail key={current} symbol={current} />

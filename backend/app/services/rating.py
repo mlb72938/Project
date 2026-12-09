@@ -446,10 +446,11 @@ def confidence(factors: dict[str, Factor]) -> dict:
     spread = float(np.std(scores)) if len(scores) > 1 else 0.0
     # 資料越完整、各面向越一致，信心越高
     value = _clip(coverage * 100 - max(0, spread - 15) * 1.5)
-    level = "高" if value >= 70 else "中" if value >= 45 else "低"
+    code = "high" if value >= 70 else "medium" if value >= 45 else "low"
+    level = {"high": "高", "medium": "中", "low": "低"}[code]
     notes = [f"{len(scores)}/{len(factors)} 個面向有資料"]
     notes.append("各面向看法分歧" if spread > 25 else "各面向看法大致一致")
-    return {"value": round(value, 1), "level": level, "notes": notes}
+    return {"value": round(value, 1), "level": level, "level_code": code, "notes": notes}
 
 
 def scenarios(close: pd.Series) -> list[dict]:

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { APP_SHA } from "../version";
+import { t, tn } from "../i18n";
 
 /** 定期比對後端版本；部署新版後提示使用者重新整理。 */
 export default function UpdateBanner() {
@@ -26,9 +27,9 @@ export default function UpdateBanner() {
   if (!next || dismissed) return null;
   return (
     <div className="update-banner" role="status">
-      <span>新版本 <b>{next}</b> 已部署</span>
-      <button onClick={() => window.location.reload()}>重新整理</button>
-      <button className="ghost" onClick={() => setDismissed(true)}>稍後</button>
+      <span>{tn("新版本 {version} 已部署", { version: <b>{next}</b> })}</span>
+      <button onClick={() => window.location.reload()}>{t("重新整理")}</button>
+      <button className="ghost" onClick={() => setDismissed(true)}>{t("稍後")}</button>
     </div>
   );
 }

@@ -12,6 +12,7 @@ from app.crawler import holdings as holdings_crawler
 from app.crawler import twse
 from app.database import get_db
 from app.errors import describe
+from app.i18n import tk, tr
 from app.models import EtfHoldingSnapshot, EtfProfile, Holding, TwEtfFlow, TwEtfInfo, User
 from app.schemas import (
     ActiveMovesOut,
@@ -34,14 +35,14 @@ from app.services.market_data import MarketDataError
 router = APIRouter(prefix="/api/etf", tags=["etf"])
 
 TYPE_LABEL = {
-    "stock": "股票",
+    "stock": tk("股票"),
     "etf": "ETF",
-    "crypto": "加密貨幣",
-    "fund": "基金",
-    "index": "指數",
-    "fx": "匯率",
-    "futures": "期貨",
-    "other": "其他",
+    "crypto": tk("加密貨幣"),
+    "fund": tk("基金"),
+    "index": tk("指數"),
+    "fx": tk("匯率"),
+    "futures": tk("期貨"),
+    "other": tk("其他"),
 }
 FUND_TYPES = ("etf", "fund")
 
@@ -123,8 +124,11 @@ def _load(db: Session, symbol: str, refresh: bool = False) -> EtfProfile:
     if asset is None and info is not None:
         symbol = info.symbol  # 只輸入 00679B 也找得到 00679B.TWO
     elif _known_non_fund(asset):
-        label = TYPE_LABEL.get(asset.asset_type, asset.asset_type)
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{asset.symbol} 是{label}，不是 ETF")
+        label = tr(TYPE_LABEL.get(asset.asset_type, asset.asset_type))
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            tr("{symbol} 是{label}，不是 ETF", symbol=asset.symbol, label=label),
+        )
     try:
         p = etf_svc.get_profile(db, asset.symbol if asset else symbol.upper(), force=refresh)
     except Exception as exc:  # noqa: BLE001 - 資料來源錯誤種類很多，一律回報 502
@@ -139,12 +143,14 @@ def _load(db: Session, symbol: str, refresh: bool = False) -> EtfProfile:
                 fetched_at=info.fetched_at,
             )
         raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY, f"ETF 資料來源暫時無法連線：{describe(exc)}"
+            status.HTTP_502_BAD_GATEWAY,
+            tr("ETF 資料來源暫時無法連線：{detail}", detail=describe(exc)),
         ) from exc
     # 有官方資料的台股 ETF 即使沒有成分股（例如債券 ETF）也可以查詢與比較
     if not etf_svc.is_etf(p) and info is None:
         raise HTTPException(
-            status.HTTP_404_NOT_FOUND, f"{symbol.upper()} 不是 ETF，或查無成分股資料"
+            status.HTTP_404_NOT_FOUND,
+            tr("{symbol} 不是 ETF，或查無成分股資料", symbol=symbol.upper()),
         )
     return p
 
@@ -232,7 +238,8 @@ def _tw_info_or_404(db: Session, symbol: str) -> TwEtfInfo:
     info = twse.get(db, symbol) if twse.tw_symbol(symbol) else None
     if info is None:
         raise HTTPException(
-            status.HTTP_404_NOT_FOUND, f"{symbol.upper()} 不是台股 ETF，或尚無官方資料"
+            status.HTTP_404_NOT_FOUND,
+            tr("{symbol} 不是台股 ETF，或尚無官方資料", symbol=symbol.upper()),
         )
     return info
 
@@ -296,7 +303,8 @@ def holdings(
             db.rollback()
             if not has_any:
                 raise HTTPException(
-                    status.HTTP_502_BAD_GATEWAY, f"投信網站暫時無法連線：{describe(exc)}"
+                    status.HTTP_502_BAD_GATEWAY,
+                    tr("投信網站暫時無法連線：{detail}", detail=describe(exc)),
                 ) from exc
     elif ok:
         holdings_crawler.ensure_fresh(db, info.code)  # 不在觀察清單的 ETF：快照太舊時更新

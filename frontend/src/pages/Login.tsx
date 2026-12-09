@@ -1,8 +1,10 @@
 import { FormEvent, useState } from "react";
 import { useAuth } from "../auth";
+import { LANGS, t, useLang, type Lang } from "../i18n";
 
 export default function Login() {
   const { login, register } = useAuth();
+  const { lang, setLang } = useLang();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -15,7 +17,7 @@ export default function Login() {
     e.preventDefault();
     setError("");
     if (mode === "register" && password !== confirm) {
-      setError("兩次輸入的密碼不一致");
+      setError(t("兩次輸入的密碼不一致"));
       return;
     }
     setBusy(true);
@@ -32,45 +34,50 @@ export default function Login() {
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={onSubmit}>
-        <div className="login-brand">📈 FinAnalyzer</div>
-        <p className="muted">投資金融商品分析平台</p>
+        <div className="login-top">
+          <div className="login-brand">📈 FinAnalyzer</div>
+          <select className="small lang-select" value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label="Language">
+            {LANGS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+        </div>
+        <p className="muted">{t("投資金融商品分析平台")}</p>
         <div className="segmented full">
           <button type="button" className={mode === "login" ? "active" : ""} onClick={() => setMode("login")}>
-            登入
+            {t("登入")}
           </button>
           <button type="button" className={mode === "register" ? "active" : ""} onClick={() => setMode("register")}>
-            註冊
+            {t("註冊")}
           </button>
         </div>
         <label>
-          帳號
+          {t("帳號")}
           <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required
-            minLength={3} maxLength={50} pattern="[A-Za-z0-9_.\-]+" title="英數字、底線、點或減號" />
-          {mode === "register" && <small className="muted">3～50 個字元，可用英數字、底線、點或減號</small>}
+            minLength={3} maxLength={50} pattern="[A-Za-z0-9_.\-]+" title={t("英數字、底線、點或減號")} />
+          {mode === "register" && <small className="muted">{t("3～50 個字元，可用英數字、底線、點或減號")}</small>}
         </label>
         {mode === "register" && (
           <label>
-            Email（選填）
+            {t("Email（選填）")}
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
           </label>
         )}
         <label>
-          密碼
+          {t("密碼")}
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required
             minLength={mode === "register" ? 8 : 1} maxLength={72}
             autoComplete={mode === "login" ? "current-password" : "new-password"} />
-          {mode === "register" && <small className="muted">至少 8 個字元</small>}
+          {mode === "register" && <small className="muted">{t("至少 8 個字元")}</small>}
         </label>
         {mode === "register" && (
           <label>
-            確認密碼
+            {t("確認密碼")}
             <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required
               autoComplete="new-password" />
           </label>
         )}
         {error && <p className="error">{error}</p>}
-        <button disabled={busy}>{busy ? "處理中…" : mode === "login" ? "登入" : "建立帳號"}</button>
-        <p className="muted small-text">登入後的每一次操作都會記錄下來，可在「活動紀錄」查看。</p>
+        <button disabled={busy}>{busy ? t("處理中…") : mode === "login" ? t("登入") : t("建立帳號")}</button>
+        <p className="muted small-text">{t("登入後的每一次操作都會記錄下來，可在「活動紀錄」查看。")}</p>
       </form>
     </div>
   );

@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { t } from "../i18n";
 
 export const prefersReducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -110,7 +111,7 @@ export function Tabs<T extends string>({
           className={k === value ? "active" : ""}
           onClick={() => onChange(k)}
         >
-          {label}
+          {t(label)}
         </button>
       ))}
       <span className="tabs-bar" style={{ transform: `translateX(${bar.left}px)`, width: bar.width }} />
@@ -136,7 +137,7 @@ export function useTabParam<T extends string>(keys: readonly T[], fallback: T, p
   return [value, set];
 }
 
-/** 頁面內的次層切換（比 Tabs 輕量，用在分頁裡再分區） */
+/** 頁面內的次層切換（比 Tabs 輕量，用在分頁裡再分區）。Tabs 與 Segmented 會自動翻譯標籤（常數用 tk() 標記） */
 export function Segmented<T extends string>({
   options,
   value,
@@ -149,10 +150,10 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div className="segmented sub-nav" role="tablist" aria-label={label}>
+    <div className="segmented sub-nav" role="tablist" aria-label={t(label)}>
       {options.map(([k, l]) => (
         <button key={k} type="button" role="tab" aria-selected={k === value} className={k === value ? "active" : ""} onClick={() => onChange(k)}>
-          {l}
+          {t(l)}
         </button>
       ))}
     </div>
@@ -170,7 +171,7 @@ export function ScoreGauge({ score, label, tone }: { score: number; label: strin
   const len = Math.PI * r;
   return (
     <div className="gauge">
-      <svg viewBox="0 0 200 115" width="220" role="img" aria-label={`綜合評分 ${score.toFixed(0)}`}>
+      <svg viewBox="0 0 200 115" width="220" role="img" aria-label={t("綜合評分 {score}", { score: score.toFixed(0) })}>
         <defs>
           <linearGradient id="gauge-grad" x1="0" x2="1">
             <stop offset="0%" stopColor="var(--down)" />

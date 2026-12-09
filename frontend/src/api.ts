@@ -1,19 +1,31 @@
-import { errorMessage, NETWORK_ERROR } from "./errors";
+import { bigNumber, getLang, tk, translated } from "./i18n";
+import { errorMessage, networkError } from "./errors";
 
 export type Period = "3mo" | "6mo" | "1y" | "2y" | "5y";
 
 export type AssetType = "stock" | "etf" | "crypto" | "fund" | "index" | "fx" | "futures" | "other";
 
-export const TYPE_LABEL: Record<string, string> = {
-  stock: "股票",
+export const TYPE_LABEL: Record<string, string> = translated({
+  stock: tk("股票"),
   etf: "ETF",
-  crypto: "加密貨幣",
-  fund: "基金",
-  index: "指數",
-  fx: "匯率",
-  futures: "期貨",
-  other: "其他",
-};
+  crypto: tk("加密貨幣"),
+  fund: tk("基金"),
+  index: tk("指數"),
+  fx: tk("匯率"),
+  futures: tk("期貨"),
+  other: tk("其他"),
+});
+
+/** 台股 ETF 子類型（後端以中文代碼回傳） */
+export const SUBTYPE_LABEL: Record<string, string> = translated({
+  主動式: tk("主動式"), // i18n-ignore
+  債券: tk("債券"), // i18n-ignore
+  槓桿: tk("槓桿"), // i18n-ignore
+  反向: tk("反向"), // i18n-ignore
+  "期貨/商品": tk("期貨/商品"), // i18n-ignore
+  國外: tk("國外"), // i18n-ignore
+  國內: tk("國內"), // i18n-ignore
+});
 
 export interface Asset {
   id: number;
@@ -253,12 +265,13 @@ async function doRequest<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: {
         "Content-Type": "application/json",
+        "Accept-Language": getLang(),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
     });
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") throw e;
-    throw new Error(NETWORK_ERROR); // 瀏覽器只回 "Failed to fetch"
+    throw new Error(networkError()); // 瀏覽器只回 "Failed to fetch"
   }
   if (res.status === 401 && !path.startsWith("/api/auth/")) {
     tokenStore.set(null);
@@ -334,7 +347,7 @@ export interface CheckItem {
 export interface RatingResult {
   symbol: string;
   benchmark: string | null;
-  confidence: { value: number; level: string; notes: string[] };
+  confidence: { value: number; level: string; level_code?: string; notes: string[] };
   scenarios: Scenario[];
   suitability: { profile: string; rr: string | null; suitable: boolean | null; max_weight: number; message: string };
   checklist: { entry: CheckItem[]; exit: CheckItem[]; entry_passed: number; entry_known: number; exit_triggered: string[] };
@@ -765,12 +778,5 @@ export const tone = (v: number | null | undefined) => (v == null ? "" : v >= 0 ?
 /** 帶正負號的數字，例如 +1,500、-320 */
 export const signed = (v: number | null | undefined, digits = 0) =>
   v == null ? "—" : `${v > 0 ? "+" : ""}${num(v, digits)}`;
-/** 金額：兆 / 億 */
-export const money = (v: number | null | undefined) => {
-  if (v == null) return "—";
-  const a = Math.abs(v);
-  if (a >= 1e12) return `${(v / 1e12).toFixed(2)} 兆`;
-  if (a >= 1e8) return `${(v / 1e8).toFixed(1)} 億`;
-  if (a >= 1e4) return `${(v / 1e4).toFixed(0)} 萬`;
-  return num(v, 0);
-};
+/** 金額縮寫：中文、日文用兆／億／萬，英文用 T／B／M */
+export const money = (v: number | null | undefined) => (v == null ? "—" : bigNumber(v, num));

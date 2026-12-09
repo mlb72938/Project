@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.errors import describe
+from app.i18n import tr
 from app.models import Asset, User, WatchlistItem
 from app.schemas import AssetCreate, AssetOut, Period, PriceOut
 from app.security import get_current_user
@@ -27,17 +28,22 @@ def ensure_asset_http(
     try:
         return prices.ensure_asset(db, symbol, name, asset_type)
     except SymbolNotFound as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+        msg = tr("查無代號 {symbol}", symbol=exc.symbol)
+        if exc.suggestions:
+            msg += tr("，是否要找 {symbols}？", symbols=tr("、").join(exc.suggestions))
+        raise HTTPException(status.HTTP_404_NOT_FOUND, msg) from exc
     except MarketDataError as exc:
         raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY, f"資料來源暫時無法連線：{describe(exc)}"
+            status.HTTP_502_BAD_GATEWAY, tr("資料來源暫時無法連線：{detail}", detail=describe(exc))
         ) from exc
 
 
 def get_asset_or_404(db: Session, symbol: str) -> Asset:
     asset = prices.find_asset(db, symbol)
     if asset is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"找不到商品 {symbol}，請先加入觀察清單")
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, tr("找不到商品 {symbol}，請先加入觀察清單", symbol=symbol)
+        )
     return asset
 
 
@@ -66,7 +72,9 @@ def add_to_watchlist(
 ):
     asset = ensure_asset_http(db, payload.symbol, payload.name, payload.asset_type)
     if _watch_item(db, user, asset):
-        raise HTTPException(status.HTTP_409_CONFLICT, f"{asset.symbol} 已在觀察清單中")
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, tr("{symbol} 已在觀察清單中", symbol=asset.symbol)
+        )
     db.add(WatchlistItem(user_id=user.id, asset_id=asset.id))
     db.commit()
     return to_out(db, asset)
@@ -83,7 +91,7 @@ def remove_from_watchlist(
 ):
     item = _watch_item(db, user, get_asset_or_404(db, symbol))
     if item is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{symbol} 不在觀察清單中")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr("{symbol} 不在觀察清單中", symbol=symbol))
     db.delete(item)
     db.commit()
 
@@ -94,7 +102,9 @@ def refresh_asset(symbol: str, _: User = Depends(get_current_user), db: Session 
     try:
         prices.refresh_prices(db, asset)
     except MarketDataError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"更新失敗：{describe(exc)}") from exc
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, tr("更新失敗：{detail}", detail=describe(exc))
+        ) from exc
     return to_out(db, asset)
 
 
