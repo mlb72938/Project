@@ -6,6 +6,14 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.6.0](https://github.com/mlb72938/Project/compare/v1.5.2...v1.6.0) (2026-12-09)
+
+
+### 新功能
+
+* **i18n:** switch the interface between Traditional Chinese, English and Japanese ([#55](https://github.com/mlb72938/Project/issues/55)) ([261c1da](https://github.com/mlb72938/Project/commit/261c1daef6ab8909a078b2062f058e571552369e))
+* **i18n:** translate analysis text, signals and stored crawler messages ([#57](https://github.com/mlb72938/Project/issues/57)) ([5c5ae4b](https://github.com/mlb72938/Project/commit/5c5ae4b8f8e34c261e2516091785d2e187381645))
+
 ## [1.5.2](https://github.com/mlb72938/Project/compare/v1.5.1...v1.5.2) (2026-12-09)
 
 這一版讓錯誤提示看得懂，並修正太接近的強調色。
