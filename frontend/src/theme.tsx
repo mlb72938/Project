@@ -1,7 +1,7 @@
 import { createContext, ReactNode, useContext, useEffect, useState } from "react";
 
 export type ThemeMode = "system" | "light" | "dark";
-export type Accent = "blue" | "teal" | "violet" | "amber" | "rose";
+export type Accent = "blue" | "teal" | "magenta" | "amber" | "rose";
 export type UpDown = "tw" | "us";
 
 interface Prefs {
@@ -16,7 +16,11 @@ const KEY = "fa_appearance";
 
 function load(): Prefs {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+    const p = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+    // 「紫羅蘭」和海軍藍太接近，已換成「洋紅」；舊設定自動改過去
+    if ((p.accent as string) === "violet") p.accent = "magenta";
+    if (!ACCENTS.some(([k]) => k === p.accent)) p.accent = DEFAULTS.accent;
+    return p;
   } catch {
     return DEFAULTS;
   }
@@ -79,7 +83,7 @@ export function useTheme() {
 export const ACCENTS: Array<[Accent, string, string]> = [
   ["blue", "海軍藍", "#2563eb"],
   ["teal", "松石綠", "#0d9488"],
-  ["violet", "紫羅蘭", "#7c3aed"],
+  ["magenta", "洋紅", "#a21caf"],
   ["amber", "琥珀橘", "#c2410c"],
   ["rose", "胭脂紅", "#be123c"],
 ];
