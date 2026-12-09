@@ -6,36 +6,37 @@ import { SkeletonBlock, Tabs, useTabParam } from "../components/motion";
 import Sparkline from "../components/Sparkline";
 import { jobLabel } from "../labels";
 import { ChipRanking, DividendTable } from "../components/TwMarket";
+import { fmtDateTime, t, tk, tn, translated } from "../i18n";
 
-const CATEGORY_LABEL: Record<string, string> = {
-  index: "主要指數",
-  rate: "利率（殖利率 %）",
-  volatility: "波動率",
-  commodity: "原物料",
-  fx: "匯率",
-  crypto: "加密貨幣",
-};
+const CATEGORY_LABEL: Record<string, string> = translated({
+  index: tk("主要指數"),
+  rate: tk("利率（殖利率 %）"),
+  volatility: tk("波動率"),
+  commodity: tk("原物料"),
+  fx: tk("匯率"),
+  crypto: tk("加密貨幣"),
+});
 const NEWS_TABS = [
-  ["market", "市場新聞"],
-  ["industry", "產業趨勢"],
-  ["symbol", "個股新聞"],
+  ["market", tk("市場新聞")],
+  ["industry", tk("產業趨勢")],
+  ["symbol", tk("個股新聞")],
 ] as const;
 type View = "overview" | "sectors" | "tw" | "dividends" | "news";
 const VIEWS: Array<[View, string]> = [
-  ["overview", "總覽"],
-  ["sectors", "產業輪動"],
-  ["tw", "台股資金"],
-  ["dividends", "除權息"],
-  ["news", "新聞"],
+  ["overview", tk("總覽")],
+  ["sectors", tk("產業輪動")],
+  ["tw", tk("台股資金")],
+  ["dividends", tk("除權息")],
+  ["news", tk("新聞")],
 ];
 const VIEW_KEYS = VIEWS.map(([k]) => k);
 const NEWS_PAGE = 20;
 type Horizon = "change_1w" | "change_1m" | "change_3m" | "change_ytd";
 const HORIZONS: Array<[Horizon, string]> = [
-  ["change_1w", "1 週"],
-  ["change_1m", "1 月"],
-  ["change_3m", "3 月"],
-  ["change_ytd", "今年"],
+  ["change_1w", tk("1 週")],
+  ["change_1m", tk("1 月")],
+  ["change_3m", tk("3 月")],
+  ["change_ytd", tk("今年")],
 ];
 
 function IndicatorTable({ rows }: { rows: MarketIndicator[] }) {
@@ -45,15 +46,15 @@ function IndicatorTable({ rows }: { rows: MarketIndicator[] }) {
       <table>
         <thead>
           <tr>
-            <th>名稱</th><th className="r">最新</th><th className="r">{isRate ? "日變動" : "日漲跌"}</th>
-            <th className="r">1 月</th><th className="r">今年</th><th>30 日走勢</th>
+            <th>{t("名稱")}</th><th className="r">{t("最新")}</th><th className="r">{isRate ? t("日變動") : t("日漲跌")}</th>
+            <th className="r">{t("1 月")}</th><th className="r">{t("今年")}</th><th>{t("30 日走勢")}</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.symbol}>
               <td title={r.symbol}>
-                {r.name} {r.data_source === "demo" && <span className="badge">模擬</span>}
+                {r.name} {r.data_source === "demo" && <span className="badge">{t("模擬")}</span>}
               </td>
               <td className="r">{num(r.last)}</td>
               <td className={`r ${tone(r.change_1d)}`}>{pct(r.change_1d)}</td>
@@ -101,7 +102,7 @@ export default function Market() {
   }, [tab, tag, q]);
 
   const triggerCrawl = async () => {
-    setMsg("已送出爬蟲工作，約 1 分鐘後重新整理即可看到最新資料。");
+    setMsg(t("已送出爬蟲工作，約 1 分鐘後重新整理即可看到最新資料。"));
     await api.crawl().catch((e) => setError(e.message));
     setTimeout(loadOverview, 30000);
   };
@@ -119,12 +120,12 @@ export default function Market() {
   return (
     <section>
       <div className="title-row">
-        <h1>市場概況</h1>
+        <h1>{t("市場概況")}</h1>
         <span className="muted">
-          {ov?.updated_at ? `更新於 ${new Date(ov.updated_at).toLocaleString()}` : "尚未抓取資料"}
+          {ov?.updated_at ? t("更新於 {time}", { time: fmtDateTime(ov.updated_at) }) : t("尚未抓取資料")}
         </span>
         <div className="spacer" />
-        <button onClick={triggerCrawl}>立即更新</button>
+        <button onClick={triggerCrawl}>{t("立即更新")}</button>
       </div>
       {msg && <p className="info">{msg}</p>}
       {error && <p className="error">{error}</p>}
@@ -138,7 +139,7 @@ export default function Market() {
               <ul className="signals stagger">{ov.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
             )}
             {ov && ov.indicators.length === 0 && (
-              <p className="muted">還沒有市場資料。按「立即更新」，或等待系統每 30 分鐘自動更新。</p>
+              <p className="muted">{t("還沒有市場資料。按「立即更新」，或等待系統每 30 分鐘自動更新。")}</p>
             )}
             <div className="grid2 stagger">
               {Object.keys(CATEGORY_LABEL)
@@ -152,8 +153,8 @@ export default function Market() {
             </div>
             {lastRun && (
               <p className="muted small-text">
-                最近更新：{jobLabel(lastRun.job)} · {lastRun.status === "success" ? "成功" : lastRun.status === "failed" ? "失敗" : "執行中"} ·
-                {" "}{new Date(lastRun.started_at).toLocaleString()} · 新增 {lastRun.items} 筆
+                {t("最近更新：{job}", { job: jobLabel(lastRun.job) })} · {lastRun.status === "success" ? t("成功") : lastRun.status === "failed" ? t("失敗") : t("執行中")} ·
+                {" "}{fmtDateTime(lastRun.started_at)} · {t("新增 {n} 筆", { n: lastRun.items })}
                 {lastRun.error && ` · ${lastRun.error.slice(0, 120)}`}
               </p>
             )}
@@ -161,14 +162,14 @@ export default function Market() {
         )}
 
         {view === "sectors" && (
-          sectors.length === 0 ? <p className="muted">還沒有類股 ETF 的報酬資料。</p> : (
+          sectors.length === 0 ? <p className="muted">{t("還沒有類股 ETF 的報酬資料。")}</p> : (
             <>
               <div className="title-row" style={{ marginTop: "1.5rem" }}>
-                <h2 style={{ margin: 0 }}>美股類股 ETF 報酬</h2>
+                <h2 style={{ margin: 0 }}>{t("美股類股 ETF 報酬")}</h2>
                 <div className="spacer" />
                 <div className="segmented">
                   {HORIZONS.map(([h, l]) => (
-                    <button key={h} className={h === horizon ? "active" : ""} onClick={() => setHorizon(h)}>{l}</button>
+                    <button key={h} className={h === horizon ? "active" : ""} onClick={() => setHorizon(h)}>{t(l)}</button>
                   ))}
                 </div>
               </div>
@@ -179,13 +180,13 @@ export default function Market() {
                     <XAxis type="number" tickFormatter={(v) => `${v}%`} tick={{ fontSize: 12 }} />
                     <YAxis type="category" dataKey="name" width={80} tick={{ fontSize: 12 }} />
                     <Tooltip formatter={(v) => `${Number(v).toFixed(2)}%`} contentStyle={{ background: "var(--panel)", border: "1px solid var(--border)" }} />
-                    <Bar dataKey="value" name="報酬">
+                    <Bar dataKey="value" name={t("報酬")}>
                       {sectors.map((s) => <Cell key={s.name} fill={s.value >= 0 ? "var(--up)" : "var(--down)"} />)}
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <p className="muted small-text">資金輪動到哪些產業：報酬領先的類股通常代表資金流入。</p>
+              <p className="muted small-text">{t("資金輪動到哪些產業：報酬領先的類股通常代表資金流入。")}</p>
             </>
           )
         )}
@@ -194,26 +195,26 @@ export default function Market() {
           <>
             {creates.length > 0 || redeems.length > 0 ? (
               <>
-                <h2>台股 ETF 申贖排行（{(creates[0] ?? redeems[0]).date}）</h2>
+                <h2>{t("台股 ETF 申贖排行（{date}）", { date: (creates[0] ?? redeems[0]).date })}</h2>
                 <div className="grid2">
-                  <FlowTable title="淨申購" rows={creates} />
-                  <FlowTable title="淨買回" rows={redeems} />
+                  <FlowTable title={t("淨申購")} rows={creates} />
+                  <FlowTable title={t("淨買回")} rows={redeems} />
                 </div>
-                <p className="muted small-text">依已發行單位數的當日增減換算（1 張 = 1,000 單位），金額 ≈ 張數 × 淨值。資料來源：證交所 MIS。</p>
+                <p className="muted small-text">{t("依已發行單位數的當日增減換算（1 張 = 1,000 單位），金額 ≈ 張數 × 淨值。資料來源：證交所 MIS。")}</p>
               </>
             ) : (
-              <p className="muted">還沒有 ETF 申贖資料，收盤後爬蟲會抓取。</p>
+              <p className="muted">{t("還沒有 ETF 申贖資料，收盤後爬蟲會抓取。")}</p>
             )}
             <ChipRanking />
           </>
         )}
 
         {view === "dividends" && (
-          dividends.length === 0 ? <p className="muted">近兩週沒有除權息預告。</p> : (
+          dividends.length === 0 ? <p className="muted">{t("近兩週沒有除權息預告。")}</p> : (
             <>
-              <h2>近兩週除權息</h2>
+              <h2>{t("近兩週除權息")}</h2>
               <DividendTable events={dividends} />
-              <p className="muted small-text">來源：證交所、櫃買中心除權息預告表（含 ETF 收益分配）；現金股利公告前顯示「未公告」。持倉的除權息與預估可領金額在「投資組合」。</p>
+              <p className="muted small-text">{t("來源：證交所、櫃買中心除權息預告表（含 ETF 收益分配）；現金股利公告前顯示「未公告」。持倉的除權息與預估可領金額在「投資組合」。")}</p>
             </>
           )
         )}
@@ -223,25 +224,25 @@ export default function Market() {
             <div className="title-row" style={{ marginTop: "1rem" }}>
               <div className="segmented">
                 {NEWS_TABS.map(([k, l]) => (
-                  <button key={k} className={k === tab ? "active" : ""} onClick={() => { setTab(k); setTag(""); }}>{l}</button>
+                  <button key={k} className={k === tab ? "active" : ""} onClick={() => { setTab(k); setTag(""); }}>{t(l)}</button>
                 ))}
               </div>
-              <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="新聞標籤">
-                <option value="">全部標籤</option>
-                {(tags[tab] ?? []).map((t) => <option key={t} value={t}>{t}</option>)}
+              <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label={t("新聞標籤")}>
+                <option value="">{t("全部標籤")}</option>
+                {(tags[tab] ?? []).map((tg) => <option key={tg} value={tg}>{tg}</option>)}
               </select>
-              <input className="small" placeholder="搜尋標題" aria-label="搜尋新聞標題" onKeyDown={(e) => e.key === "Enter" && setQ((e.target as HTMLInputElement).value.trim())} />
+              <input className="small" placeholder={t("搜尋標題")} aria-label={t("搜尋新聞標題")} onKeyDown={(e) => e.key === "Enter" && setQ((e.target as HTMLInputElement).value.trim())} />
               {ov?.news_sentiment != null && (
-                <span className="muted" title="近期新聞標題的情緒平均，−1 偏空到 +1 偏多；以關鍵字規則估計，僅供參考">
-                  整體新聞情緒：<b className={tone(ov.news_sentiment)}>{ov.news_sentiment >= 0 ? "+" : ""}{ov.news_sentiment.toFixed(2)}</b>
-                  {" "}（{ov.news_sentiment > 0.1 ? "偏多" : ov.news_sentiment < -0.1 ? "偏空" : "中性"}）
+                <span className="muted" title={t("近期新聞標題的情緒平均，−1 偏空到 +1 偏多；以關鍵字規則估計，僅供參考")}>
+                  {tn("整體新聞情緒：{score}", { score: <b className={tone(ov.news_sentiment)}>{ov.news_sentiment >= 0 ? "+" : ""}{ov.news_sentiment.toFixed(2)}</b> })}
+                  {" "}{t("（{label}）", { label: ov.news_sentiment > 0.1 ? t("偏多") : ov.news_sentiment < -0.1 ? t("偏空") : t("中性") })}
                 </span>
               )}
             </div>
             <NewsList items={news.slice(0, newsShown)} />
             {news.length > newsShown && (
               <button className="ghost more-btn" onClick={() => setNewsShown((n) => n + NEWS_PAGE)}>
-                顯示更多（還有 {news.length - newsShown} 則）
+                {t("顯示更多（還有 {n} 則）", { n: news.length - newsShown })}
               </button>
             )}
           </>
@@ -255,9 +256,9 @@ function FlowTable({ title, rows }: { title: string; rows: EtfFlowRank[] }) {
   return (
     <div className="table-wrap">
       <table className="flow-rank">
-        <thead><tr><th>{title}</th><th>名稱</th><th className="r">張數</th><th className="r">金額</th><th className="r">占已發行</th></tr></thead>
+        <thead><tr><th>{title}</th><th>{t("名稱")}</th><th className="r">{t("張數")}</th><th className="r">{t("金額")}</th><th className="r">{t("占已發行")}</th></tr></thead>
         <tbody className="stagger-rows">
-          {rows.length === 0 && <tr><td colSpan={5} className="muted">無</td></tr>}
+          {rows.length === 0 && <tr><td colSpan={5} className="muted">{t("無")}</td></tr>}
           {rows.map((r) => (
             <tr key={r.code}>
               <td className="mono">{r.code}</td>

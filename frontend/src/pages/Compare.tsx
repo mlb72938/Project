@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type Asset, type CompareResult, type Period, num, pct, tone } from "../api";
 import PeriodPicker from "../components/PeriodPicker";
+import { t } from "../i18n";
 
 const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)", "var(--c7)", "var(--c8)"];
 
@@ -40,11 +41,11 @@ export default function Compare() {
   return (
     <section>
       <div className="title-row">
-        <h1>比較分析</h1>
+        <h1>{t("比較分析")}</h1>
         <div className="spacer" />
         <PeriodPicker value={period} onChange={setPeriod} />
       </div>
-      <p className="muted small-text">從觀察清單點選要比較的商品（2～8 檔）。</p>
+      <p className="muted small-text">{t("從觀察清單點選要比較的商品（2～8 檔）。")}</p>
       <div className="chips">
         {assets.map((a) => (
           <button key={a.id} className={`chip ${selected.includes(a.symbol) ? "active" : ""}`} onClick={() => toggle(a.symbol)}>
@@ -52,12 +53,12 @@ export default function Compare() {
           </button>
         ))}
       </div>
-      {assets.length < 2 && <p className="muted">請先在觀察清單加入至少兩個商品。</p>}
-      {assets.length >= 2 && selected.length < 2 && <p className="muted">再選一檔就能開始比較。</p>}
+      {assets.length < 2 && <p className="muted">{t("請先在觀察清單加入至少兩個商品。")}</p>}
+      {assets.length >= 2 && selected.length < 2 && <p className="muted">{t("再選一檔就能開始比較。")}</p>}
       {error && <p className="error">{error}</p>}
       {data && (
         <div className="fade-in" key={data.symbols.join() + data.period}>
-          <h2>累積績效（起點 = 100）</h2>
+          <h2>{t("累積績效（起點 = 100）")}</h2>
           <div className="chart">
             <ResponsiveContainer width="100%" height={360}>
               <LineChart data={data.normalized}>
@@ -74,7 +75,7 @@ export default function Compare() {
           </div>
           <div className="grid2">
             <div>
-              <h2>日報酬相關係數</h2>
+              <h2>{t("日報酬相關係數")}</h2>
               <div className="table-wrap">
                 <table className="corr">
                   <thead>
@@ -95,11 +96,11 @@ export default function Compare() {
               </div>
             </div>
             <div>
-              <h2>風險報酬指標</h2>
+              <h2>{t("風險報酬指標")}</h2>
               <div className="table-wrap">
                 <table>
                   <thead>
-                    <tr><th>代號</th><th className="r">區間報酬</th><th className="r">年化波動</th><th className="r">夏普值</th><th className="r">最大回撤</th></tr>
+                    <tr><th>{t("代號")}</th><th className="r">{t("區間報酬")}</th><th className="r">{t("年化波動")}</th><th className="r">{t("夏普值")}</th><th className="r">{t("最大回撤")}</th></tr>
                   </thead>
                   <tbody>
                     {data.symbols.map((s) => {

@@ -365,6 +365,7 @@ class TradePlan(BaseModel):
 class Confidence(BaseModel):
     value: float
     level: str
+    level_code: str = "medium"  # high / medium / low（前端依此上色，不依語言文字）
     notes: list[str]
 
 

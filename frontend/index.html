@@ -9,13 +9,15 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
     <script>
-      // 在 React 載入前套用主題，避免深色模式閃白
+      // 在 React 載入前套用主題與語言，避免深色模式閃白、字型跳動
       try {
         var p = JSON.parse(localStorage.getItem("fa_appearance") || "{}");
         var r = document.documentElement;
         if (p.mode === "light" || p.mode === "dark") r.setAttribute("data-theme", p.mode);
         if (p.accent) r.setAttribute("data-accent", p.accent);
         if (p.updown) r.setAttribute("data-updown", p.updown);
+        var lang = localStorage.getItem("fa_lang");
+        if (lang === "zh-TW" || lang === "en" || lang === "ja") r.setAttribute("lang", lang);
       } catch (e) {}
     </script>
   </head>

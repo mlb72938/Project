@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.config import get_settings
 from app.crawler import tw_dividends
 from app.database import get_db
+from app.i18n import tr
 from app.models import Holding, User, WatchlistItem
 from app.routers.assets import ensure_asset_http
 from app.routers.tw import event_out, taipei_today
@@ -60,7 +61,7 @@ def _holding_out(
 def _own_holding(db: Session, user: User, holding_id: int) -> Holding:
     h = db.get(Holding, holding_id)
     if h is None or h.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "找不到持倉")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr("找不到持倉"))
     return h
 
 
@@ -179,7 +180,7 @@ def optimize(
     )
     if len(symbols) < 2:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY, "請選擇至少 2 檔商品，或先建立 2 檔以上的持倉"
+            status.HTTP_422_UNPROCESSABLE_ENTITY, tr("請選擇至少 2 檔商品，或先建立 2 檔以上的持倉")
         )
     closes = {}
     for sym in symbols:
@@ -188,7 +189,12 @@ def optimize(
         if close is None:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
-                f"{asset.symbol} 的幣別 {asset.currency} 無法換算成 {conv.base}",
+                tr(
+                    "{symbol} 的幣別 {currency} 無法換算成 {base}",
+                    symbol=asset.symbol,
+                    currency=asset.currency,
+                    base=conv.base,
+                ),
             )
         closes[asset.symbol] = close
 
@@ -199,7 +205,7 @@ def optimize(
     try:
         result = optimizer.optimize(closes, current, rf, payload.max_weight)
     except optimizer.OptimizationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, tr(str(exc))) from exc
     return OptimizeOut(
         **result,
         period=payload.period,

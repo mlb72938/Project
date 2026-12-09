@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "lint": "tsc --noEmit",
+    "build": "tsc --noEmit && node scripts/i18n-check.mjs && vite build",
+    "lint": "tsc --noEmit && node scripts/i18n-check.mjs",
+    "i18n": "node scripts/i18n-check.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

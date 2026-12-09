@@ -10,6 +10,7 @@ from app import alerts as alert_svc
 from app.config import get_settings
 from app.database import get_db
 from app.errors import humanize
+from app.i18n import tr
 from app.metrics import DAILY_JOBS, FREQUENT_JOBS
 from app.models import Alert, CrawlRun, DataQualityIssue, User
 from app.schemas import AlertOut, SystemStatus, VersionOut
@@ -117,7 +118,7 @@ def receive_alerts(
     token = get_settings().alert_webhook_token
     given = authorization.removeprefix("Bearer ").strip()
     if not token or not hmac.compare_digest(given, token):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "告警 webhook 的 token 不正確")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, tr("告警 webhook 的 token 不正確"))
     saved = alert_svc.store_alerts(db, payload)
     background.add_task(alert_svc.forward, saved)
     return {"received": len(saved)}

@@ -12,7 +12,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.audit import AuditMiddleware
 from app.config import get_settings
 from app.database import get_db
-from app.errors import UNEXPECTED, default_detail, is_default_phrase, validation_message
+from app.errors import default_detail, is_default_phrase, unexpected, validation_message
+from app.i18n import LanguageMiddleware, pick
 from app.metrics import MetricsMiddleware, metrics_endpoint, setup_metrics
 from app.routers import analysis, assets, audit, auth, etf, market, ops, portfolio, tw
 
@@ -23,6 +24,7 @@ settings = get_settings()
 app = FastAPI(title=settings.app_name, version=settings.app_version)
 app.add_middleware(AuditMiddleware)
 app.add_middleware(MetricsMiddleware)
+app.add_middleware(LanguageMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -51,9 +53,11 @@ async def http_error(request: Request, exc: StarletteHTTPException):
 
 
 @app.exception_handler(Exception)
-async def unexpected_error(_: Request, exc: Exception):
-    # Starlette 呼叫完這裡仍會把例外往上拋，traceback 照常寫進 log
-    return JSONResponse(status_code=500, content={"detail": UNEXPECTED})
+async def unexpected_error(request: Request, exc: Exception):
+    # 這裡在 LanguageMiddleware 之外執行，語言直接從標頭判斷；
+    # 呼叫完 Starlette 仍會把例外往上拋，traceback 照常寫進 log
+    lang = pick(request.headers.get("accept-language"))
+    return JSONResponse(status_code=500, content={"detail": unexpected(lang)})
 
 
 setup_metrics()

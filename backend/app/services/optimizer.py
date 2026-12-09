@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 
+from app.i18n import tk
 from app.services.analytics import TRADING_DAYS
 
 
@@ -143,9 +144,9 @@ def optimize(
     symbols = list(prices.columns)
     n = len(symbols)
     if n < 2:
-        raise OptimizationError("至少需要 2 檔商品")
+        raise OptimizationError(tk("至少需要 2 檔商品"))
     if len(prices) < 60:
-        raise OptimizationError("共同交易日不足 60 天，無法估計共變異數")
+        raise OptimizationError(tk("共同交易日不足 60 天，無法估計共變異數"))
     max_w = max(max_weight, 1 / n + 1e-6)  # 上限太小時無解，至少要能等權重
 
     rets = prices.pct_change().dropna()

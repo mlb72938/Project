@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.crawler import tw_chips, tw_dividends
 from app.crawler.tw_market import _TAIPEI
 from app.database import get_db
+from app.i18n import tr
 from app.schemas import (
     ChipPoint,
     ChipRankOut,
@@ -40,7 +41,7 @@ def chips_top(
 def chips_of(symbol: str, days: int = Query(60, ge=5, le=250), db: Session = Depends(get_db)):
     code = sector.tw_code(symbol) or symbol.strip().upper()
     if not code[:1].isdigit():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "只有台股提供籌碼資料")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr("只有台股提供籌碼資料"))
     rows = tw_chips.series(db, code, days)
     s = chips_svc.summarize(rows)
     return ChipsOut(

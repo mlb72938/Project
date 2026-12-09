@@ -9,16 +9,17 @@ import InfoTab from "./asset/InfoTab";
 import RatingTab from "./asset/RatingTab";
 import RiskTab from "./asset/RiskTab";
 import TechnicalTab from "./asset/TechnicalTab";
+import { t, tk } from "../i18n";
 
 type Tab = "technical" | "risk" | "rating" | "chips" | "info";
 const TABS: Array<[Tab, string]> = [
-  ["technical", "技術分析"],
-  ["risk", "風險分析"],
-  ["rating", "綜合評價"],
-  ["info", "預期與新聞"],
+  ["technical", tk("技術分析")],
+  ["risk", tk("風險分析")],
+  ["rating", tk("綜合評價")],
+  ["info", tk("預期與新聞")],
 ];
 // 台股另有籌碼分頁（三大法人、融資融券）
-const TW_TABS: Array<[Tab, string]> = [...TABS.slice(0, 3), ["chips", "籌碼"], TABS[3]];
+const TW_TABS: Array<[Tab, string]> = [...TABS.slice(0, 3), ["chips", tk("籌碼")], TABS[3]];
 
 export default function AssetDetail() {
   const { symbol = "" } = useParams();
@@ -36,12 +37,12 @@ export default function AssetDetail() {
 
   return (
     <section>
-      <p><Link to="/">← 返回觀察清單</Link></p>
+      <p><Link to="/">{t("← 返回觀察清單")}</Link></p>
       <div className="title-row">
         <h1>{symbol}</h1>
-        {data?.data_source === "demo" && <span className="badge">模擬資料</span>}
+        {data?.data_source === "demo" && <span className="badge">{t("模擬資料")}</span>}
         <div className="spacer" />
-        <input className="small" placeholder="Beta 基準（如 SPY）"
+        <input className="small" placeholder={t("Beta 基準（如 SPY）")}
           onKeyDown={(e) => e.key === "Enter" && setBenchmark((e.target as HTMLInputElement).value.trim())} />
         <PeriodPicker value={period} onChange={setPeriod} />
       </div>

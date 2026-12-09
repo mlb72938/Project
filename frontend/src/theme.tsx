@@ -1,3 +1,4 @@
+import { tk } from "./i18n";
 import { createContext, ReactNode, useContext, useEffect, useState } from "react";
 
 export type ThemeMode = "system" | "light" | "dark";
@@ -81,9 +82,9 @@ export function useTheme() {
 }
 
 export const ACCENTS: Array<[Accent, string, string]> = [
-  ["blue", "海軍藍", "#2563eb"],
-  ["teal", "松石綠", "#0d9488"],
-  ["magenta", "洋紅", "#a21caf"],
-  ["amber", "琥珀橘", "#c2410c"],
-  ["rose", "胭脂紅", "#be123c"],
+  ["blue", tk("海軍藍"), "#2563eb"],
+  ["teal", tk("松石綠"), "#0d9488"],
+  ["magenta", tk("洋紅"), "#a21caf"],
+  ["amber", tk("琥珀橘"), "#c2410c"],
+  ["rose", tk("胭脂紅"), "#be123c"],
 ];

@@ -3,24 +3,25 @@ import { Link } from "react-router-dom";
 import { api, type EtfProfile, type Expectations, type News, num, pct } from "../../api";
 import NewsList from "../../components/NewsList";
 import { GrowBar, Skeleton } from "../../components/motion";
+import { t, tk, translated } from "../../i18n";
 
-const EXP_LABEL: Record<string, string> = {
-  currentPrice: "現價", targetMeanPrice: "目標價（平均）", targetMedianPrice: "目標價（中位數）",
-  targetHighPrice: "目標價（最高）", targetLowPrice: "目標價（最低）", recommendationKey: "綜合評等",
-  recommendationMean: "評等分數（1 強買～5 賣出）", numberOfAnalystOpinions: "分析師人數",
-  trailingPE: "本益比（近四季）", forwardPE: "預估本益比", trailingEps: "EPS（近四季）", forwardEps: "預估 EPS",
-  pegRatio: "PEG", priceToBook: "股價淨值比", dividendYield: "殖利率", earningsGrowth: "盈餘成長率",
-  revenueGrowth: "營收成長率", marketCap: "市值", earningsDate: "下次財報日", epsEstimateAvg: "本季 EPS 預估（平均）",
-  epsEstimateHigh: "本季 EPS 預估（高）", epsEstimateLow: "本季 EPS 預估（低）", revenueEstimateAvg: "本季營收預估",
-};
-const REC_LABEL: Record<string, string> = {
-  strong_buy: "強力買進", buy: "買進", hold: "持有", underperform: "表現落後", sell: "賣出", none: "—",
-};
+const EXP_LABEL: Record<string, string> = translated({
+  currentPrice: tk("現價"), targetMeanPrice: tk("目標價（平均）"), targetMedianPrice: tk("目標價（中位數）"),
+  targetHighPrice: tk("目標價（最高）"), targetLowPrice: tk("目標價（最低）"), recommendationKey: tk("綜合評等"),
+  recommendationMean: tk("評等分數（1 強買～5 賣出）"), numberOfAnalystOpinions: tk("分析師人數"),
+  trailingPE: tk("本益比（近四季）"), forwardPE: tk("預估本益比"), trailingEps: tk("EPS（近四季）"), forwardEps: tk("預估 EPS"),
+  pegRatio: "PEG", priceToBook: tk("股價淨值比"), dividendYield: tk("殖利率"), earningsGrowth: tk("盈餘成長率"),
+  revenueGrowth: tk("營收成長率"), marketCap: tk("市值"), earningsDate: tk("下次財報日"), epsEstimateAvg: tk("本季 EPS 預估（平均）"),
+  epsEstimateHigh: tk("本季 EPS 預估（高）"), epsEstimateLow: tk("本季 EPS 預估（低）"), revenueEstimateAvg: tk("本季營收預估"),
+});
+const REC_LABEL: Record<string, string> = translated({
+  strong_buy: tk("強力買進"), buy: tk("買進"), hold: tk("持有"), underperform: tk("表現落後"), sell: tk("賣出"), none: "—",
+});
 
 function fmtExp(key: string, v: unknown): string {
   if (v == null) return "—";
   if (key === "recommendationKey") return REC_LABEL[String(v)] ?? String(v);
-  if (Array.isArray(v)) return v.join("、");
+  if (Array.isArray(v)) return v.join(t("、"));
   if (typeof v === "number") {
     if (key === "numberOfAnalystOpinions") return num(v, 0); // 人數是整數
     if (key === "dividendYield") return `${v.toFixed(2)}%`; // yfinance 已是百分比
@@ -61,12 +62,12 @@ export default function InfoTab({ symbol, lastClose }: { symbol: string; lastClo
     {etf && (
       <div className="panel" style={{ marginBottom: "1rem" }}>
         <div className="factor-head">
-          <h3 style={{ margin: 0 }}>ETF 成分股（前十大，占 {pct(etf.top10_weight, 1)}）</h3>
-          {etf.data_source === "demo" && <span className="badge">模擬</span>}
+          <h3 style={{ margin: 0 }}>{t("ETF 成分股（前十大，占 {pct}）", { pct: pct(etf.top10_weight, 1) })}</h3>
+          {etf.data_source === "demo" && <span className="badge">{t("模擬")}</span>}
           <span className="spacer" />
-          <Link to="/etf">與其他 ETF 比較 →</Link>
+          <Link to="/etf">{t("與其他 ETF 比較 →")}</Link>
         </div>
-        <p className="muted small-text">{etf.name} · {etf.family} · 內扣費用 {pct(etf.expense_ratio, 2)}</p>
+        <p className="muted small-text">{etf.name} · {etf.family} · {t("內扣費用 {pct}", { pct: pct(etf.expense_ratio, 2) })}</p>
         <div className="holdings-list" style={{ marginTop: ".5rem" }}>
           {etf.holdings.map((h) => (
             <div key={h.symbol} className="holding-row">
@@ -81,17 +82,17 @@ export default function InfoTab({ symbol, lastClose }: { symbol: string; lastClo
     )}
     <div className="grid2">
       <div>
-        <h2>市場預期（分析師）{exp?.data_source === "demo" && <span className="badge">模擬</span>}</h2>
+        <h2>{t("市場預期（分析師）")}{exp?.data_source === "demo" && <span className="badge">{t("模擬")}</span>}</h2>
         {exp === undefined ? (
           <div className="stack">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} height={18} />)}</div>
         ) : entries.length === 0 ? (
-          <p className="muted">此商品沒有分析師預期資料（ETF、加密貨幣通常沒有）。</p>
+          <p className="muted">{t("此商品沒有分析師預期資料（ETF、加密貨幣通常沒有）。")}</p>
         ) : (
           <div className="table-wrap">
             <table>
               <tbody className="stagger-rows">
                 {upside != null && (
-                  <tr><th>平均目標價潛在空間</th><td className={`r ${upside >= 0 ? "up" : "down"}`}>{(upside * 100).toFixed(1)}%</td></tr>
+                  <tr><th>{t("平均目標價潛在空間")}</th><td className={`r ${upside >= 0 ? "up" : "down"}`}>{(upside * 100).toFixed(1)}%</td></tr>
                 )}
                 {entries.map(([k, v]) => (
                   <tr key={k}><th>{EXP_LABEL[k]}</th><td className="r">{fmtExp(k, v)}</td></tr>
@@ -103,14 +104,14 @@ export default function InfoTab({ symbol, lastClose }: { symbol: string; lastClo
       </div>
       <div>
         <div className="title-row" style={{ margin: "1.5rem 0 .5rem" }}>
-          <h2 style={{ margin: 0 }}>相關新聞</h2>
+          <h2 style={{ margin: 0 }}>{t("相關新聞")}</h2>
           <div className="spacer" />
-          <button className="ghost" onClick={crawlNews}>抓取最新新聞</button>
+          <button className="ghost" onClick={crawlNews}>{t("抓取最新新聞")}</button>
         </div>
         {news === null ? (
           <div className="stack">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} height={40} />)}</div>
         ) : (
-          <NewsList items={news} empty="尚無新聞，按「抓取最新新聞」立即爬取。" />
+          <NewsList items={news} empty={t("尚無新聞，按「抓取最新新聞」立即爬取。")} />
         )}
       </div>
     </div>

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, type AuditEntry } from "../api";
 import { statusMessage, statusShort } from "../errors";
+import { fmtDateTime, t, tk, translated } from "../i18n";
 
 const METHODS = ["", "GET", "POST", "PATCH", "DELETE"];
-const METHOD_LABEL: Record<string, string> = { GET: "查詢", POST: "新增／送出", PATCH: "修改", DELETE: "刪除" };
+const METHOD_LABEL: Record<string, string> = translated({ GET: tk("查詢"), POST: tk("新增／送出"), PATCH: tk("修改"), DELETE: tk("刪除") });
 const PAGE = 20;
 const PREVIEW = 60;
 const WHEN: Intl.DateTimeFormatOptions = { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false };
@@ -49,33 +50,33 @@ export default function Activity() {
 
   const pager = (
     <div className="pager">
-      <button className="ghost" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>← 較新</button>
-      <span className="muted small-text">第 {page + 1} 頁 · 每頁 {PAGE} 筆</span>
-      <button className="ghost" disabled={!hasNext} onClick={() => setPage((p) => p + 1)}>較舊 →</button>
+      <button className="ghost" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>{t("← 較新")}</button>
+      <span className="muted small-text">{t("第 {page} 頁 · 每頁 {size} 筆", { page: page + 1, size: PAGE })}</span>
+      <button className="ghost" disabled={!hasNext} onClick={() => setPage((p) => p + 1)}>{t("較舊 →")}</button>
     </div>
   );
 
   return (
     <section>
       <div className="title-row">
-        <h1>活動紀錄</h1>
-        <span className="muted">你在平台上的每一次操作都會記錄下來，密碼等敏感欄位已遮蔽。</span>
+        <h1>{t("活動紀錄")}</h1>
+        <span className="muted">{t("你在平台上的每一次操作都會記錄下來，密碼等敏感欄位已遮蔽。")}</span>
         <div className="spacer" />
-        <select value={method} onChange={(e) => { setMethod(e.target.value); setPage(0); }} aria-label="操作類型">
-          {METHODS.map((m) => <option key={m} value={m}>{m ? `${METHOD_LABEL[m]}（${m}）` : "全部操作"}</option>)}
+        <select value={method} onChange={(e) => { setMethod(e.target.value); setPage(0); }} aria-label={t("操作類型")}>
+          {METHODS.map((m) => <option key={m} value={m}>{m ? t("{label}（{method}）", { label: METHOD_LABEL[m], method: m }) : t("全部操作")}</option>)}
         </select>
       </div>
       {error && <p className="error">{error}</p>}
       <div className="table-wrap">
         <table className="activity-table">
           <thead>
-            <tr><th>時間</th><th>操作</th><th>路徑</th><th>輸入內容</th><th className="r">結果</th><th className="r hide-sm">耗時</th><th className="hide-sm">IP</th></tr>
+            <tr><th>{t("時間")}</th><th>{t("操作")}</th><th>{t("路徑")}</th><th>{t("輸入內容")}</th><th className="r">{t("結果")}</th><th className="r hide-sm">{t("耗時")}</th><th className="hide-sm">IP</th></tr>
           </thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={7} className="muted">{page === 0 ? "還沒有紀錄。" : "沒有更舊的紀錄了。"}</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={7} className="muted">{page === 0 ? t("還沒有紀錄。") : t("沒有更舊的紀錄了。")}</td></tr>}
             {rows.map((r) => (
               <tr key={r.id}>
-                <td className="when" title={new Date(r.created_at).toLocaleString()}>{new Date(r.created_at).toLocaleString(undefined, WHEN)}</td>
+                <td className="when" title={fmtDateTime(r.created_at)}>{fmtDateTime(r.created_at, WHEN)}</td>
                 <td><span className={`method m-${r.method.toLowerCase()}`} title={r.method}>{METHOD_LABEL[r.method] ?? r.method}</span></td>
                 <td className="mono small-text wrap-all path">{r.path}</td>
                 <td className="mono small-text input"><Payload r={r} /></td>

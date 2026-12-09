@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import DEV_SECRET, get_settings
 from app.database import get_db
+from app.i18n import tr
 from app.models import User
 
 ALGORITHM = "HS256"
@@ -56,7 +57,7 @@ def get_current_user(
     db: Session = Depends(get_db),
 ) -> User:
     unauthorized = HTTPException(
-        status.HTTP_401_UNAUTHORIZED, "請先登入", headers={"WWW-Authenticate": "Bearer"}
+        status.HTTP_401_UNAUTHORIZED, tr("請先登入"), headers={"WWW-Authenticate": "Bearer"}
     )
     if cred is None:
         raise unauthorized

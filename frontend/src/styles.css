@@ -76,6 +76,8 @@ table.corr td { text-align: center; }
 .login-card label { display: flex; flex-direction: column; gap: .3rem; font-size: 13px; color: var(--muted); }
 .login-card input { color: var(--text); }
 .login-brand { font-size: 1.5rem; font-weight: 700; }
+.login-top { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.login-top .lang-select { width: auto; }
 .login-card p { margin: 0; }
 .segmented.full { display: flex; }
 .segmented.full button { flex: 1; }
