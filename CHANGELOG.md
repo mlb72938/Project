@@ -6,6 +6,24 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.6.0](https://github.com/mlb72938/Project/compare/v1.5.2...v1.6.0) (2026-12-09)
+
+這一版的介面可以切換成英文或日文。
+
+- **介面可切換「繁體中文／English／日本語」**：在登入頁或設定頁選擇，選擇會記在瀏覽器；第一次開啟時依瀏覽器的語言自動判斷。
+  - 所有頁面、按鈕、表格、圖表與說明文字都有英文、日文翻譯，字型也會依語言切換。
+  - 伺服器產生的文字同樣依語言顯示：綜合評價的各面向說明與建議、技術訊號、風險等級、資產配置建議、市場重點摘要、產業名稱，以及錯誤訊息。
+  - 系統狀態頁的告警、爬蟲紀錄與資料驗證說明也會翻譯，升級前就存下的紀錄同樣適用。
+  - 股票、ETF 名稱與新聞標題是資料本身，維持原文。
+
+**升級注意**：沒有資料庫遷移，也不需要修改 `.env`。新增 Prometheus 告警規則時，要在 `backend/app/alerts.py` 的 `ALERT_TEXTS` 補上同樣的文字（測試會比對）。
+
+
+### 新功能
+
+* **i18n:** switch the interface between Traditional Chinese, English and Japanese ([#55](https://github.com/mlb72938/Project/issues/55)) ([261c1da](https://github.com/mlb72938/Project/commit/261c1daef6ab8909a078b2062f058e571552369e))
+* **i18n:** translate analysis text, signals and stored crawler messages ([#57](https://github.com/mlb72938/Project/issues/57)) ([5c5ae4b](https://github.com/mlb72938/Project/commit/5c5ae4b8f8e34c261e2516091785d2e187381645))
+
 ## [1.5.2](https://github.com/mlb72938/Project/compare/v1.5.1...v1.5.2) (2026-12-09)
 
 這一版讓錯誤提示看得懂，並修正太接近的強調色。
