@@ -1,7 +1,7 @@
 /* =========================================================
    主題 tokens
    - data-theme   ：light / dark（未設定 = 跟隨系統）
-   - data-accent  ：blue / teal / violet / amber / rose
+   - data-accent  ：blue / teal / magenta / amber / rose
    - data-updown  ：tw（紅漲綠跌，預設）/ us（綠漲紅跌）
    完整的淺色調色盤寫在 :root，深色只覆寫同一組 token。
    ========================================================= */
@@ -37,7 +37,8 @@
 }
 
 :root[data-accent="teal"]   { --accent-l: #0d9488; --accent-d: #2dd4bf; }
-:root[data-accent="violet"] { --accent-l: #7c3aed; --accent-d: #a78bfa; }
+/* violet 是舊的「紫羅蘭」，保留給 React 載入前的舊設定，載入後會改寫成 magenta */
+:root[data-accent="magenta"], :root[data-accent="violet"] { --accent-l: #a21caf; --accent-d: #e879f9; }
 :root[data-accent="amber"]  { --accent-l: #c2410c; --accent-d: #fb923c; }
 :root[data-accent="rose"]   { --accent-l: #be123c; --accent-d: #fb7185; }
 
