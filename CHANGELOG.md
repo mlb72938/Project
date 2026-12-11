@@ -6,6 +6,24 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.7.0](https://github.com/mlb72938/Project/compare/v1.6.0...v1.7.0) (2026-12-11)
+
+
+### 新功能
+
+* **news:** crawl Japanese market news and score Japanese headlines ([#58](https://github.com/mlb72938/Project/issues/58)) ([e7abbfd](https://github.com/mlb72938/Project/commit/e7abbfd4510f08a9c39ccb72f97f99746b33f5d1))
+
+
+### 建置
+
+* **deps-dev:** Bump @types/react from 19.3.0 to 19.3.3 in /frontend ([#60](https://github.com/mlb72938/Project/issues/60)) ([d394e7a](https://github.com/mlb72938/Project/commit/d394e7ae7d45946be26529fb6e2a1ee44686468f))
+* **deps-dev:** Bump @vitejs/plugin-react in /frontend ([#63](https://github.com/mlb72938/Project/issues/63)) ([7c0f9ef](https://github.com/mlb72938/Project/commit/7c0f9ef10e6f78f117137f0d707ce2be6387eaa0))
+* **deps-dev:** Bump vite from 8.4.0 to 8.4.1 in /frontend ([#61](https://github.com/mlb72938/Project/issues/61)) ([78cad5d](https://github.com/mlb72938/Project/commit/78cad5db20ed061ab6aac8cd7d38cbddb0141309))
+* **deps:** Bump bcrypt from 5.0.0 to 5.1.0 in /backend ([#65](https://github.com/mlb72938/Project/issues/65)) ([15b9572](https://github.com/mlb72938/Project/commit/15b957214bd1830c3086d912c23bdd64b75ab563))
+* **deps:** Bump fastapi from 0.165.0 to 0.165.2 in /backend ([#66](https://github.com/mlb72938/Project/issues/66)) ([2e9f843](https://github.com/mlb72938/Project/commit/2e9f843a545024861967dbacd95202cb69c67a73))
+* **deps:** Bump pydantic-settings from 2.16.3 to 2.16.4 in /backend ([#62](https://github.com/mlb72938/Project/issues/62)) ([c30994e](https://github.com/mlb72938/Project/commit/c30994e77964f1c7f5c3fcbf0b00d60cf60dad01))
+* **deps:** Bump sqlalchemy from 2.1.9 to 2.1.10 in /backend ([#64](https://github.com/mlb72938/Project/issues/64)) ([71bb892](https://github.com/mlb72938/Project/commit/71bb8928d23f38c0c11aa7e4de0ac4db380ab251))
+
 ## [1.6.0](https://github.com/mlb72938/Project/compare/v1.5.2...v1.6.0) (2026-12-09)
 
 這一版的介面可以切換成英文或日文。
