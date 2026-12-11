@@ -6,6 +6,13 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.7.1](https://github.com/mlb72938/Project/compare/v1.7.0...v1.7.1) (2026-12-11)
+
+
+### 文件
+
+* update the DEVLOG status to 1.7.0 ([#67](https://github.com/mlb72938/Project/issues/67)) ([bd0cd3c](https://github.com/mlb72938/Project/commit/bd0cd3c13582b8398faa697ffd8dea30735ac534))
+
 ## [1.7.0](https://github.com/mlb72938/Project/compare/v1.6.0...v1.7.0) (2026-12-11)
 
 這一版新增日文新聞，並更新相依套件。
