@@ -273,6 +273,34 @@ def indicator_records(ind: pd.DataFrame) -> list[dict]:
 
 
 # ---------------------------------------------------------------- 多商品
+# 相關性用 5 個交易日（約一週）的報酬。台股收盤比美股早十幾個小時，同一天的消息會落在
+# 不同天的日報酬，用日報酬算，追蹤同一指數的台、美 ETF 相關性只有 0.1 左右
+CORR_DAYS = 5
+MIN_CORR_BARS = 30  # 共同交易日太少時，5 日報酬幾乎沒有獨立樣本
+
+
+def correlation(prices: pd.DataFrame) -> pd.DataFrame | None:
+    """相關係數矩陣（prices 已對齊共同交易日）；共同交易日不足時回傳 None。
+
+    每天都取一次往前 5 日的報酬（區間重疊），不是每週取一筆，短期間才有足夠的樣本。
+    """
+    if len(prices) < MIN_CORR_BARS:
+        return None
+    return prices.pct_change(CORR_DAYS).dropna().corr()
+
+
+def annual_covariance(prices: pd.DataFrame) -> np.ndarray:
+    """年化共變異數：各檔的波動用日報酬（和其他頁面一致），彼此的相關性用 5 日報酬。"""
+    rets = prices.pct_change().dropna()
+    corr = correlation(prices)
+    if corr is None:  # 剛上市等歷史太短的商品：退回日報酬
+        return rets.cov().to_numpy() * TRADING_DAYS
+    c = corr.fillna(0.0).to_numpy(copy=True)  # 價格完全不動的商品沒有相關係數
+    np.fill_diagonal(c, 1.0)
+    vol = rets.std(ddof=1).to_numpy() * np.sqrt(TRADING_DAYS)
+    return c * np.outer(vol, vol)
+
+
 def compare(closes: dict[str, pd.Series]) -> tuple[list[dict], dict[str, dict[str, float]]]:
     frame = pd.DataFrame(closes).dropna()
     if frame.empty:
@@ -282,9 +310,11 @@ def compare(closes: dict[str, pd.Series]) -> tuple[list[dict], dict[str, dict[st
         {"date": idx.isoformat(), **{k: round(float(v), 4) for k, v in row.items()}}
         for idx, row in normalized.iterrows()
     ]
-    corr = frame.pct_change().dropna().corr().round(4)
-    corr_dict = {r: {c: float(corr.loc[r, c]) for c in corr.columns} for r in corr.index}
-    return records, corr_dict
+    corr = correlation(frame)
+    if corr is None:
+        return records, {}
+    # 算不出來的組合（價格完全不動）不放進結果，畫面顯示「—」
+    return records, {r: row.dropna().round(4).to_dict() for r, row in corr.iterrows()}
 
 
 def portfolio_risk(
@@ -296,7 +326,7 @@ def portfolio_risk(
     rets = frame.pct_change().dropna()
     w = np.array([weights.get(c, 0.0) for c in rets.columns])
     port = rets.values @ w
-    ann_vol = float(np.std(port, ddof=1) * np.sqrt(TRADING_DAYS))
+    ann_vol = float(np.sqrt(max(w @ annual_covariance(frame) @ w, 0)))
     ann_ret = float(np.mean(port) * TRADING_DAYS)
     sharpe = (ann_ret - risk_free) / ann_vol if ann_vol > 0 else None
     return ann_vol, sharpe

@@ -80,7 +80,8 @@ export default function Compare() {
           </div>
           <div className="grid2">
             <div>
-              <h2>{t("日報酬相關係數")}</h2>
+              <h2>{t("週報酬相關係數")}</h2>
+              <p className="muted small-text">{t("以 5 個交易日的報酬計算。台股與美股的交易時間不重疊，用單日報酬會低估相關性。")}</p>
               <div className="table-wrap">
                 <table className="corr">
                   <thead>
@@ -91,8 +92,9 @@ export default function Compare() {
                       <tr key={r}>
                         <th>{r}</th>
                         {data.symbols.map((c) => {
-                          const v = data.correlation[r]?.[c] ?? 0;
-                          return <td key={c} style={{ background: corrColor(v) }}>{v.toFixed(2)}</td>;
+                          const v = data.correlation[r]?.[c];
+                          // 共同交易日不足時沒有數值，不要顯示成 0（會被看成「完全不相關」）
+                          return v == null ? <td key={c}>—</td> : <td key={c} style={{ background: corrColor(v) }}>{v.toFixed(2)}</td>;
                         })}
                       </tr>
                     ))}
