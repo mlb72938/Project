@@ -192,8 +192,12 @@ def refresh_watched_prices(db: Session, limit: int = PRICE_REFRESH_PER_ROUND) ->
     def work() -> int:
         now = datetime.now(UTC)
         stale = now - prices.STALE_AFTER
+        # 包在兩層子查詢裡，要明確指定對應外層的商品；否則會變成所有商品中最新的日期
         last_bar = (
-            select(func.max(PriceBar.date)).where(PriceBar.asset_id == Asset.id).scalar_subquery()
+            select(func.max(PriceBar.date))
+            .where(PriceBar.asset_id == Asset.id)
+            .correlate(Asset)
+            .scalar_subquery()
         )
         missing_day = (
             select(TwSecurity.code)
