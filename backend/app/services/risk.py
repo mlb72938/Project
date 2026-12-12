@@ -4,7 +4,12 @@ import numpy as np
 import pandas as pd
 
 from app.i18n import tk, tr
-from app.services.analytics import TRADING_DAYS
+from app.services.analytics import (
+    TRADING_DAYS,
+    downside_deviation,
+    sharpe_ratio,
+    sortino_ratio,
+)
 
 HORIZONS: list[tuple[str, str, int]] = [
     ("1M", tk("1 個月"), 21),
@@ -48,8 +53,6 @@ def window_metrics(
     total = float(close.iloc[-1] / close.iloc[0] - 1)
     ann_ret = (1 + total) ** (TRADING_DAYS / n) - 1 if n else 0.0
     vol = float(rets.std(ddof=1) * np.sqrt(TRADING_DAYS)) if n > 1 else 0.0
-    downside = rets[rets < 0]
-    down_vol = float(np.sqrt((downside**2).mean()) * np.sqrt(TRADING_DAYS)) if len(downside) else 0
     mdd = float((close / close.cummax() - 1).min())
     var95 = float(np.percentile(rets, 5)) if n else 0.0
     tail = rets[rets <= var95]
@@ -65,9 +68,9 @@ def window_metrics(
         "total_return": total,
         "annualized_return": _safe(ann_ret),
         "volatility": vol,
-        "downside_volatility": down_vol,
-        "sharpe": _safe((ann_ret - risk_free) / vol) if vol > 0 else None,
-        "sortino": _safe((ann_ret - risk_free) / down_vol) if down_vol > 0 else None,
+        "downside_volatility": downside_deviation(rets),
+        "sharpe": _safe(sharpe_ratio(rets, risk_free)),
+        "sortino": _safe(sortino_ratio(rets, risk_free)),
         "max_drawdown": mdd,
         "calmar": _safe(ann_ret / abs(mdd)) if mdd < 0 else None,
         "var_95": var95,
@@ -96,12 +99,16 @@ def horizon_table(close: pd.Series, bench: pd.Series | None, risk_free: float) -
 
 
 def rolling_series(
-    close: pd.Series, bench: pd.Series | None, window: int = 63, points: int = 756
+    close: pd.Series,
+    bench: pd.Series | None,
+    window: int = 63,
+    points: int = 756,
+    risk_free: float = 0.0,
 ) -> list[dict]:
     rets = close.pct_change()
     vol = rets.rolling(window).std() * np.sqrt(TRADING_DAYS)
     mean = rets.rolling(window).mean() * TRADING_DAYS
-    sharpe = mean / vol.replace(0, np.nan)
+    sharpe = (mean - risk_free) / vol.replace(0, np.nan)
     drawdown = close / close.cummax() - 1
     df = pd.DataFrame({"close": close, "vol": vol, "sharpe": sharpe, "drawdown": drawdown})
     if bench is not None:

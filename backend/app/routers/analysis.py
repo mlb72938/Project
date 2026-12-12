@@ -15,7 +15,7 @@ from app.schemas import AnalysisOut, CompareIn, CompareOut, Period, RatingOut, R
 from app.security import get_current_user
 from app.services import analytics, calibration, prices, rating, risk, sector
 from app.services import chips as chips_svc
-from app.services.market_data import PERIOD_DAYS, MarketDataError
+from app.services.market_data import MarketDataError, period_bars
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,7 @@ def analyze(
     full = prices.load_prices(db, asset, None)
     if len(full) < 2:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, tr("資料不足，無法分析"))
-    ind = analytics.indicators(full).tail(PERIOD_DAYS[period])
+    ind = analytics.indicators(full).tail(period_bars(period))
     close = ind["close"]
     bench_close = None
     if benchmark:
@@ -104,7 +104,7 @@ def risk_by_horizon(
         rr=one_year["rr"] if one_year else None,
         risk_level=one_year["risk_level"] if one_year else None,
         horizons=table,
-        rolling=risk.rolling_series(close, bench, window),
+        rolling=risk.rolling_series(close, bench, window, risk_free=rf),
     )
 
 

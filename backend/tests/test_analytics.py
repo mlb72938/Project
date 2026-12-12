@@ -42,6 +42,24 @@ def test_beta_of_self_is_one():
     assert analytics.compute_metrics(close, benchmark=close)["beta"] == pytest.approx(1.0)
 
 
+def test_sharpe_uses_arithmetic_mean():
+    # +10%、−10% 交替：算術平均為 0，幾何報酬為負；夏普值的分子用算術平均
+    rets = pd.Series([0.1, -0.1] * 50)
+    assert analytics.sharpe_ratio(rets, 0.0) == pytest.approx(0, abs=1e-9)
+    vol = rets.std(ddof=1) * np.sqrt(252)
+    assert analytics.sharpe_ratio(rets, 0.02) == pytest.approx(-0.02 / vol)
+    assert analytics.sharpe_ratio(pd.Series([0.0] * 10), 0.02) is None
+
+
+def test_downside_deviation_counts_every_day():
+    # 4 天中 1 天跌 2%：sqrt(0.02² / 4)，不是只除以下跌的 1 天
+    rets = pd.Series([0.01, -0.02, 0.03, 0.0])
+    assert analytics.downside_deviation(rets) == pytest.approx(0.01 * np.sqrt(252))
+    expected = (rets.mean() * 252 - 0.015) / (0.01 * np.sqrt(252))
+    assert analytics.sortino_ratio(rets, 0.015) == pytest.approx(expected)
+    assert analytics.sortino_ratio(pd.Series([0.01, 0.02]), 0.0) is None
+
+
 def test_rsi_bounds_and_uptrend():
     r = analytics.rsi(_series(np.arange(1, 50, dtype=float))).dropna()
     assert (r == 100).all()

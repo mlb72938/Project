@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.services import optimizer, rating, risk
+from app.services import analytics, optimizer, rating, risk
 from app.services.analytics import indicators
 
 
@@ -34,6 +34,23 @@ def test_beta_and_grade():
 def test_rolling_series():
     pts = risk.rolling_series(_close(), _close(seed=1), window=63)
     assert pts[-1]["vol"] > 0 and pts[-1]["drawdown"] <= 0 and "beta" in pts[-1]
+
+
+def test_sharpe_is_the_same_on_every_page():
+    """個股、風險、滾動圖、評分、投資組合、資產配置對同一段價格要算出同一個夏普值"""
+    rf = 0.015
+    close = _close(253, mu=0.001, sigma=0.03)  # 高波動時，算術與幾何平均差很多
+    expected = analytics.compute_metrics(close, rf)["sharpe_ratio"]
+    year = risk.horizon_table(close, None, rf)[-1]
+    assert year["horizon"] == "1Y"
+    assert year["sharpe"] == pytest.approx(expected)
+    assert year["sortino"] == pytest.approx(analytics.compute_metrics(close, rf)["sortino_ratio"])
+    rolling = risk.rolling_series(close, None, window=252, risk_free=rf)
+    assert rolling[-1]["sharpe"] == pytest.approx(expected)
+    assert any(f"{expected:.2f}" in d for d in rating.risk_factor(close, rf).details)
+    assert analytics.portfolio_risk({"A": close}, {"A": 1.0}, rf)[1] == pytest.approx(expected)
+    res = optimizer.optimize({"A": close, "B": _close(253, seed=5)}, None, rf)
+    assert res["assets"][0]["sharpe"] == pytest.approx(expected)
 
 
 # ---------------------------------------------------------------- 評價

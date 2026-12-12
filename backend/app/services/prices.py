@@ -12,11 +12,11 @@ from app.crawler import twse
 from app.models import Asset, PriceBar, TwSecurity
 from app.services import classify
 from app.services.market_data import (
-    PERIOD_DAYS,
     FetchResult,
     MarketDataError,
     SymbolNotFound,
     fetch_history,
+    period_bars,
     search_symbols,
 )
 
@@ -242,7 +242,7 @@ def load_prices(db: Session, asset: Asset, period: str | None = "1y") -> pd.Data
     ).all()
     df = pd.DataFrame(rows, columns=["date", "open", "high", "low", "close", "volume"])
     df = df.set_index("date")
-    return df if period is None else df.tail(PERIOD_DAYS.get(period, 252))
+    return df if period is None else df.tail(period_bars(period))
 
 
 def load_close(db: Session, asset: Asset, period: str = "1y") -> pd.Series:
