@@ -6,6 +6,27 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.8.3](https://github.com/mlb72938/Project/compare/v1.8.2...v1.8.3) (2026-12-12)
+
+這一版修正幾個分析指標的算法。**升級後夏普值、Sortino、評分與組合波動的數字會和以前不同**，這是算法修正，行情資料沒有改變。
+
+- **夏普值全站一致**：同一檔商品在個股、比較、投資組合與資產配置頁原本用不同算法，「1 年」的區間也差一天。現在統一用日報酬的算術平均計算，1 年固定是 252 筆日報酬。
+  - 波動大的商品變化較多，可能出現年化報酬為負、夏普值卻為正。例如 SOXL 一年跌 32%，夏普值從 −0.21 變成 0.59。
+- **Sortino 修正**：下檔波動以前只除以下跌的天數，現在除以全部天數，Sortino 的絕對值會變大。
+- **評分小幅變動**：風險面向會用到夏普值。多數商品的綜合分數變動在 0.5 分以內，三倍槓桿 ETF 較多（SOXL 約 +3.5 分），剛好在門檻邊緣的商品可能換評等。
+- **台股與美股的相關性不再低估**：兩地收盤差十幾個小時，用同一天的報酬計算會看起來幾乎無關。現在改用 5 個交易日的報酬，00646（追蹤 S&P 500）與 SPY 的相關係數從 0.13 變成 0.76。
+  - 同時持有台股與美股的組合，波動約上升 2～3 個百分點，夏普值下降，資產配置頁的建議權重也會改變。
+  - 只看 3 個月時樣本較少，相關係數會比較不穩定；共同交易日少於 30 天時，比較頁顯示「—」。
+- **比較頁不再顯示舊結果**：快速點選商品時，較慢回來的舊結果不會再蓋掉新的。
+
+**升級注意**：沒有資料庫遷移，也不需要修改 `.env`。已儲存的評分回測結果會在下次每週回測時用新算法重算。
+
+
+### 錯誤修正
+
+* correlation between Taiwan and US assets was underestimated ([#77](https://github.com/mlb72938/Project/issues/77)) ([5faf4d5](https://github.com/mlb72938/Project/commit/5faf4d528913b180cd46088681f35549fcbe7ca4))
+* one Sharpe definition on every page, correct Sortino, and stale Compare results ([#76](https://github.com/mlb72938/Project/issues/76)) ([2dc4ecb](https://github.com/mlb72938/Project/commit/2dc4ecb3b0ce7cb1cfcae1e0d642879606a1f78a))
+
 ## [1.8.2](https://github.com/mlb72938/Project/compare/v1.8.1...v1.8.2) (2026-12-12)
 
 這一版修正頁面偶爾出現的 500 錯誤，並補上台股 ETF 缺少的收盤價。
