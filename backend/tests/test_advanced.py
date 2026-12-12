@@ -125,6 +125,15 @@ def test_optimizer_max_weight_and_advice():
     assert any("集中度" in t for t in tips)
 
 
+def test_optimizer_keeps_daily_volatility_per_asset():
+    """相關性改用 5 日報酬，但單一資產的波動要和個股頁（日報酬）一致"""
+    closes = _universe()
+    res = optimizer.optimize(closes, None, rf=0.0)
+    for a in res["assets"]:
+        daily = closes[a["symbol"]].pct_change().std() * np.sqrt(252)
+        assert a["vol"] == pytest.approx(daily)
+
+
 def test_optimizer_errors():
     with pytest.raises(optimizer.OptimizationError):
         optimizer.optimize({"A": _close()}, None, 0.0)

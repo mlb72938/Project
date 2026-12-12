@@ -9,7 +9,7 @@ import pandas as pd
 from scipy.optimize import minimize
 
 from app.i18n import tk, tr
-from app.services.analytics import TRADING_DAYS
+from app.services.analytics import TRADING_DAYS, annual_covariance, correlation
 
 
 class OptimizationError(ValueError):
@@ -151,7 +151,7 @@ def optimize(
 
     rets = prices.pct_change().dropna()
     mu = rets.mean().values * TRADING_DAYS
-    cov = rets.cov().values * TRADING_DAYS
+    cov = annual_covariance(prices)
 
     strategies: dict[str, tuple[str, np.ndarray]] = {
         "min_variance": (tr("最小變異"), min_variance(cov, max_w)),
@@ -194,7 +194,7 @@ def optimize(
         sampled = pd.concat([sampled, curve_df.tail(1)])
 
     vol_assets = np.sqrt(np.diag(cov))
-    corr = rets.corr().round(3)
+    corr = correlation(prices).fillna(0).round(3)
     return {
         "symbols": symbols,
         "observations": len(rets),

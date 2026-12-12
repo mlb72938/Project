@@ -88,6 +88,48 @@ def test_compare_correlation():
     assert corr["A"]["B"] == pytest.approx(1.0)
 
 
+def _lagged_markets(n=800):
+    """兩個追蹤同一個因子的市場：TW 隔天才反應 US 當天的消息（收盤時間不同）"""
+    rng = np.random.default_rng(3)
+    news = rng.normal(0.0005, 0.01, n + 1)
+    noise = rng.normal(0, 0.002, (2, n))
+    us = _series(100 * np.cumprod(1 + news[1:] + noise[0]))
+    tw = _series(50 * np.cumprod(1 + news[:-1] + noise[1]))
+    return {"TW": tw, "US": us}
+
+
+def test_correlation_across_trading_hours():
+    closes = _lagged_markets()
+    daily = pd.DataFrame(closes).pct_change().corr().loc["TW", "US"]
+    assert abs(daily) < 0.15  # 日報酬看起來完全不相關
+    _, corr = analytics.compare(closes)
+    assert corr["TW"]["US"] > 0.7
+    assert corr["TW"]["TW"] == 1.0
+
+
+def test_portfolio_volatility_across_trading_hours():
+    closes = _lagged_markets()
+    vols = {s: analytics.compute_metrics(c)["annualized_volatility"] for s, c in closes.items()}
+    vol, _ = analytics.portfolio_risk(closes, {"TW": 0.5, "US": 0.5})
+    average = sum(vols.values()) / 2
+    assert 0.92 * average < vol < average  # 幾乎是同一個標的，分散效果有限
+    # 只持有一檔時，和個股頁的波動一致
+    only, _ = analytics.portfolio_risk(closes, {"US": 1.0})
+    assert only == pytest.approx(vols["US"])
+
+
+def test_correlation_with_short_or_flat_history():
+    short = {s: c.head(20) for s, c in _lagged_markets().items()}
+    records, corr = analytics.compare(short)
+    assert len(records) == 20 and corr == {}  # 畫面顯示「—」，不是 0
+    assert analytics.portfolio_risk(short, {"TW": 0.5, "US": 0.5})[0] > 0
+    # 價格完全不動的商品沒有相關係數，也不能讓組合波動變成 NaN
+    flat = {**_lagged_markets(), "CASH": _series(np.full(800, 10.0))}
+    _, corr = analytics.compare(flat)
+    assert corr["CASH"] == {} and set(corr["US"]) == {"TW", "US"}
+    assert analytics.portfolio_risk(flat, {"CASH": 0.5, "US": 0.5})[0] > 0
+
+
 def test_period_and_ytd_change():
     s = pd.Series(
         [100.0, 110.0, 121.0], index=pd.to_datetime(["2025-12-31", "2026-01-02", "2026-01-05"]).date
