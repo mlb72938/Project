@@ -6,6 +6,14 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.8.2](https://github.com/mlb72938/Project/compare/v1.8.1...v1.8.2) (2026-12-12)
+
+
+### 錯誤修正
+
+* 500 errors when pages refresh the same prices, and missing ETF closes ([#73](https://github.com/mlb72938/Project/issues/73)) ([e0d9bdd](https://github.com/mlb72938/Project/commit/e0d9bdde344daa7769009b3f6f0d195c71c45c46))
+* refresh Taiwan assets that are missing the latest official close ([#75](https://github.com/mlb72938/Project/issues/75)) ([fde0a49](https://github.com/mlb72938/Project/commit/fde0a4921a48cdcd5c7892e9f1d103467eccafbf))
+
 ## [1.8.1](https://github.com/mlb72938/Project/compare/v1.8.0...v1.8.1) (2026-12-12)
 
 這一版只調整部署流程與文件，介面與功能沒有變化。
