@@ -144,6 +144,12 @@ def test_crawler_refreshes_when_official_day_is_missing(client, yahoo):
     client.post("/api/assets", json={"symbol": "0050.TW"})
     with SessionLocal() as db:
         assert max(_bars(db)) == date(2026, 12, 10)
+        # 其他商品已有更新的日期（加密貨幣週末也有行情）：每一檔只能和自己的最新一天比
+        btc = Asset(symbol="BTC-USD", name="BTC", asset_type="crypto", updated_at=datetime.now(UTC))
+        db.add(btc)
+        db.flush()
+        ohlc = {"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0}
+        db.add(PriceBar(asset_id=btc.id, date=date(2026, 12, 12), **ohlc))
         _official(db)
         assert jobs.refresh_watched_prices(db).items == 0  # 剛更新過
         db.execute(update(Asset).values(updated_at=datetime.now(UTC) - timedelta(hours=3)))
