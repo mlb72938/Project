@@ -36,6 +36,19 @@ predeploy_backup() {
   "${COMPOSE[@]}" run --rm --no-deps -T backup sh /backup/backup.sh predeploy 5
 }
 
+# 換新容器時 Docker 會刪掉舊容器的日誌：先存一份，事後才查得到部署前的錯誤（例如 500 的 traceback）。
+# 日誌可能含使用者資料，只有部署者可讀；保留最近 10 份。存檔失敗只記錄警告，不影響部署。
+save_logs() {
+  local dir="$STATE_DIR/logs" file old
+  file="$dir/$(date '+%Y%m%d-%H%M%S')-${1:-unknown}.log.gz"
+  if ! (umask 077 && mkdir -p "$dir" \
+        && "${COMPOSE[@]}" logs --no-color --timestamps backend crawler frontend caddy 2>/dev/null | gzip >"$file"); then
+    log "警告：$1 的容器日誌沒有存檔"
+  fi
+  find "$dir" -name '*.log.gz' 2>/dev/null | sort -r | tail -n +11 | while read -r old; do rm -f "$old"; done
+  return 0
+}
+
 # 注意：up 是在 `if up ...` 裡呼叫，bash 在這種情況下會停用 set -e，所以每一步都要明確 return。
 # 否則 pull 失敗（例如 GHCR 未登入）時會沿用本機舊映像繼續，並誤報部署成功。
 up() {
@@ -70,6 +83,7 @@ if ! predeploy_backup; then
   log "失敗：部署前備份沒有成功，未部署 $NEW_TAG（確認資料庫狀態，或以 SKIP_BACKUP=1 略過）"
   exit 1
 fi
+save_logs "$PREV_TAG"
 if up "$NEW_TAG" && ./scripts/smoke.sh; then
   echo "$NEW_TAG" > "$STATE_DIR/current"
   [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$NEW_TAG" ] && echo "$PREV_TAG" > "$STATE_DIR/previous"
@@ -83,6 +97,7 @@ log "失敗：$NEW_TAG 未通過健康檢查或冒煙測試"
 docker compose logs --tail=80 backend frontend caddy || true
 if [ -n "$PREV_TAG" ]; then
   log "回滾到 $PREV_TAG"
+  save_logs "$NEW_TAG"
   if up "$PREV_TAG" && ./scripts/smoke.sh; then
     log "已回滾到 $PREV_TAG"
   else

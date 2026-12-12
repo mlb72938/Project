@@ -24,13 +24,24 @@ jobs:
     env:
       RUN_LIVE: "1"
       DATABASE_URL: sqlite:///./live-test.db
+      UV_PYTHON_PREFERENCE: only-system
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.9.5"
           enable-cache: true
-      - run: uv python install 3.12
-      - run: uv sync
+      # 版本直接取自 Dockerfile，測試環境才會和正式環境一致（Dependabot 升級映像時也會跟著換）
+      - id: versions
+        run: echo "python=$(sed -n 's/^FROM python:\([0-9.]*\).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ steps.versions.outputs.python }}
+      - run: uv sync && uv run python -V
       - name: Contract tests against TWSE / TPEx / issuers
-        run: uv run pytest -m live -v
+        # 單次連線逾時很常見：隔 2 分鐘只重跑失敗的項目，兩次都失敗才算來源有問題
+        run: |
+          uv run pytest -m live -v && exit 0
+          echo "::warning::第一次執行有項目失敗，2 分鐘後重跑失敗的項目"
+          sleep 120
+          uv run pytest -m live -v --last-failed

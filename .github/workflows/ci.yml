@@ -29,14 +29,20 @@ jobs:
         working-directory: backend
     env:
       DATABASE_URL: postgresql+psycopg://finapp:finapp@localhost:5432/finapp_test
+      UV_PYTHON_PREFERENCE: only-system
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.9.5"
           enable-cache: true
-      - run: uv python install 3.12
-      - run: uv sync
+      # 版本直接取自 Dockerfile，測試環境才會和正式環境一致（Dependabot 升級映像時也會跟著換）
+      - id: versions
+        run: echo "python=$(sed -n 's/^FROM python:\([0-9.]*\).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ steps.versions.outputs.python }}
+      - run: uv sync && uv run python -V
       - name: Ruff lint
         run: uv run ruff check .
       - name: Ruff format check
@@ -57,9 +63,12 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v7
+      # 和後端相同：版本取自 Dockerfile
+      - id: versions
+        run: echo "node=$(sed -n 's/^FROM node:\([0-9.]*\).*/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: ${{ steps.versions.outputs.node }}
       - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
       - run: npm run build
 

@@ -11,7 +11,7 @@
 
 | 項目 | 狀態 |
 |---|---|
-| 正式環境 | 1.8.0（改密碼、登入鎖定、資料修正；介面可切換繁中／英文／日文），VM 上 11 個容器；main 合併後 CI 通過即自動部署，部署前自動備份 |
+| 正式環境 | 1.8.1（改密碼、登入鎖定、資料修正；介面可切換繁中／英文／日文），VM 上 11 個容器；main 合併後 CI 通過即自動部署，部署前自動備份 |
 | HTTPS | 仍是 Caddy 內部 CA。DuckDNS 正式憑證已支援（#45），要等維運者在 `.env` 設定 `TLS_MODE=duckdns` 等變數後重新部署 |
 | 產業指數 | 2 年回補完成：2024-12-09 起 488 個交易日（至 2026-12-11） |
 | 籌碼 | TWSE 三大法人與融資融券：9/7 起 65 個交易日，最近 60 個交易日完整。TPEx 來源只有最新一天，從 2026-12-04 起逐日累積，無法回補 |
@@ -25,11 +25,12 @@
 
 **環境**
 - **開發機就是正式 VM。** `127.0.0.1:5432` 是正式資料庫，`DATABASE_URL` 的預設值會連到它；~/Project 的 compose 專案名稱也和正式環境一樣（`fin-analyzer`）。
-  - 開發一律用 `make dev`：開發資料庫是獨立的 compose 專案 `fin-analyzer-local`（5434，帳密固定為開發用、不讀 `.env`），後端 8001、前端 5174（node:20 容器），附示範資料（帳號 `demo`／`demo-pass-123`）。`make dev-down` 停止，`make dev-reset` 清空開發資料庫。
+  - 開發一律用 `make dev`：開發資料庫是獨立的 compose 專案 `fin-analyzer-local`（5434，帳密固定為開發用、不讀 `.env`），後端 8001、前端 5174（容器），附示範資料（帳號 `demo`／`demo-pass-123`）。`make dev-down` 停止，`make dev-reset` 清空開發資料庫。
   - `make test` 預設用 SQLite；要用 PostgreSQL 時設 `TEST_DATABASE_URL` 指向拋棄式資料庫，不要指向 5432。
   - 在 ~/Project 執行 `make up`、`make stop`、`make reset-db` 會動到正式容器與資料（`reset-db` 會要求輸入 `reset` 確認）。本機另外跑 compose 一律加 `-p <其他名稱>`。
   - 以前的 `make backend-dev` 啟動 5433 的開發資料庫，卻用預設的 `DATABASE_URL`（5432）遷移與啟動，後端也和正式環境搶 8000 埠；已改成全部走開發資料庫與 8001。
-- **本機 Node 18 跑不了 Vite 8**（需要 Node 20）：`make dev`、`make frontend-dev`、`make lint` 的前端部分都在 node:20 容器裡執行。
+- **本機 Node 18 跑不了 Vite 8**：`make dev`、`make frontend-dev`、`make lint` 的前端部分都在容器裡執行。
+- **Python 與 Node 版本以 Dockerfile 為準**：CI、`make` 的前端容器都從 `backend/Dockerfile`、`frontend/Dockerfile` 讀取版本，升級只改 Dockerfile。以前 CI 固定用 Python 3.12／Node 20，正式環境已經是 3.15／26（#73）。
 - 型別檢查用 `npx tsc --noEmit`（`tsc -b` 會多產生 `tsconfig.tsbuildinfo`，不要提交）。根目錄的 `package-lock.json` 是誤產生的檔案，不要提交。
 
 **外部資料來源**
@@ -39,6 +40,8 @@
 - 不對正式環境或外部來源做壓力測試。高壓測試只在本機 demo 模式（`make loadtest`）。
 
 **後端**
+- **「刪除舊資料再寫入」要先鎖住父層那一列**：頁面會同時送出多個請求，爬蟲也在另一個行程寫同一份資料。行情更新用 `db.refresh(asset, with_for_update={"key_share": True})`；鎖只包住寫入，不要包住對外連線。SQLite 沒有列鎖，這類問題只有在 PostgreSQL 上測得出來（#73）。
+- Yahoo 的台股 ETF 偶爾有開高低與成交量、但沒有收盤價。行情用 `auto_adjust=False` 抓取後自行還原，缺的收盤價用證交所、櫃買中心的官方資料補；yfinance 的 `auto_adjust=True` 會把整列變成空白（#73）。
 - `SessionLocal` 是 `autoflush=False`：同一個交易裡新增資料後又要查詢，先 `db.flush()`，否則會寫入重複主鍵。
 - PostgreSQL 的 `SUM(bigint)` 回傳 `Decimal`，和 `float` 運算前先轉型。
 - FastAPI 會把回應 model 再驗證一次：回應 schema 的 `field_validator`（翻譯、轉換）會跑兩次，結果必須重複套用不變。
@@ -57,6 +60,8 @@
 - 設定檔用**目錄**掛載（`deploy/caddy`、`deploy/prometheus`、`deploy/alertmanager`）。單檔掛載在 `git checkout` 換檔後仍指向舊檔（#44）。
 - Caddyfile 的 `{$VAR}` 在解析時代入、會出現在設定內容中；秘密值一律用 `{env.VAR}`，執行時才讀取（#45）。
 - 指標的 label 不要叫 `job` 或 `instance`：Prometheus 會改名成 `exported_job`，告警與 Grafana 圖例改顯示抓取工作名稱（`backend`）。爬蟲指標用 `crawl_job`。promtool 單元測試直接餵 series、不經過抓取時的改名，所以測不出這個問題。
+- HTTP 指標的 `route` 取自 `scope["route"]`，不要自己走訪 `app.router.routes`：新版 FastAPI 的 `include_router` 多包一層，會取不到樣板而改用實際路徑，每個代號一條時間序列（#73）。
+- 換容器時 Docker 會刪掉舊容器的日誌。`deploy.sh` 先存到 `.deploy/logs/`（最近 10 份，只有部署者可讀），查部署前的錯誤用 `zcat`。
 - promtool 規則測試用 1 分鐘取樣間隔；間隔太長會被視為過期（staleness），告警不會觸發。
 - 兩個 PR 接連合併時，前一個的 main CI 會被取消，CD 會出現一筆 `skipped`，屬正常；後一個 run 會部署兩者的變更。
   - 設定 `DEPLOY_MODE=release` 時例外：後一個 commit 不是正式版，不會部署。合併 release PR 後等 CI 跑完再合併其他 PR；已經被取消時，用 Actions → CD → Run workflow 部署該版本號（映像已建好）。
@@ -93,6 +98,20 @@
 | 部署只有一條路：main 的 CI 通過後由 CD 部署；發佈正式版只建置映像 | 發佈時 main 的 CI 還沒跑完，直接部署等於上線未驗證的版本；同一個 commit 部署兩次也讓 `make rollback` 指向同一份程式 | #71 |
 
 ## 日誌
+
+### 2026-12-12 — 同時更新行情的 500 錯誤、ETF 缺收盤價
+- **#73 頁面偶爾回 500**：稽核紀錄從 11-24 起有 12 筆，都發生在需要更新過期行情的頁面（比較、ETF 比較、資產配置、個股評價）。兩個請求同時更新同一檔時，都先刪除舊行情再寫入，後到的撞到 `uq_price_asset_date`。
+  - 在拋棄式 PostgreSQL 重現：3 個請求同時更新 3 檔，30 次有 20 次失敗；修正後 30 次都成功。正式環境當時的 traceback 已隨舊容器刪除，所以原因是由重現結果與發生時機判斷的。
+  - 寫入前鎖住商品那一列；等待期間別人已寫入較新的行情就直接沿用。分析師預期資料第一次建立時有同類問題，一併處理。
+- **10 檔上市 ETF 少了 12-11 的行情**：Yahoo 那天沒有收盤價，整天被略過，0050 停在 91.10（官方收盤 86.15，跌 5.4%），投資組合市值因此偏高。
+  - 改用官方收盤價補上。官方資料只有最新一天，所以之後更新時沿用已補的值，有除權息就按開盤價的比例換算；Yahoo 補齊後以 Yahoo 為準。
+  - 爬蟲發現官方已有較新的收盤日、而我們沒有時，不等 12 小時就更新（同一檔至少隔 2 小時）。
+  - 自行還原除權息的結果和 yfinance 的 `auto_adjust` 比對過 7 個代號、各 5 年，完全一致。
+- **HTTP 指標按代號分散**：7 天內有 138 種 `route`，改回路由樣板。舊的時間序列在 Prometheus 保留 15 天後消失。
+- **CI 與正式環境版本一致**：版本改從 Dockerfile 讀取。
+- **部署前保存容器日誌**：見「部署與監控」。
+- **每日資料來源檢查**：12-09、12-11 失敗都只是單一請求逾時。改成 2 分鐘後重跑失敗的項目，兩次都失敗才通知。
+- **1.8.1**：只含 #71 的部署流程調整。發版時確認 Release workflow 的部署步驟已略過，CI 通過後由 CD 部署一次。
 
 ### 2026-12-12 — 1.8.0、每次發版只部署一次
 - **#71 做了什麼**：發佈 1.8.0 時發現同一個 commit 部署了兩次：Release workflow 建好映像就部署，約 4 分鐘後 main 的 CI 才跑完，CD 再部署一次。部署紀錄裡 1.3.0 以來的每次發版都是這樣。

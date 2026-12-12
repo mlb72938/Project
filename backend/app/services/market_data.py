@@ -37,6 +37,8 @@ class FetchResult:
     source: str
     instrument_type: str | None = None  # yfinance：EQUITY / ETF / INDEX / CRYPTOCURRENCY / ...
     exchange: str = ""
+    # 來源有開高低與成交量、但還沒有收盤價的日期（Yahoo 的台股 ETF 偶爾如此），不含在 frame 裡
+    unclosed: pd.DataFrame | None = None
 
 
 # 模擬資料的匯率水準（每 1 美元），讓 demo 模式的幣別換算接近真實
@@ -98,15 +100,29 @@ def _demo_history(symbol: str, period: str) -> FetchResult:
     return FetchResult(frame, f"{symbol.upper()} (Demo)", currency, "demo")
 
 
+def _adjust(raw: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """還原除權息，並把「有開高低、缺收盤價」的日期分開回傳。
+
+    不用 yfinance 的 auto_adjust：它以還原收盤價除以收盤價當係數，收盤價空白時整列都變成空白。
+    """
+    df = raw.rename(columns=str.lower)
+    df.index = pd.to_datetime(df.index).date
+    adjusted = df["adj close"] if "adj close" in df else df["close"]
+    # 缺收盤價的日期沿用後一天的係數；最新一天還沒有後續除權息，係數是 1
+    ratio = (adjusted / df["close"]).bfill().fillna(1.0)
+    out = df[["open", "high", "low", "close"]].mul(ratio, axis=0).assign(volume=df["volume"])
+    unclosed = out[out["close"].isna()].drop(columns="close").dropna()
+    return out.dropna(), unclosed
+
+
 def _yfinance_history(symbol: str, period: str) -> FetchResult:
     import yfinance as yf
 
     ticker = yf.Ticker(symbol)
-    df = ticker.history(period=period, interval="1d", auto_adjust=True)
+    df = ticker.history(period=period, interval="1d", auto_adjust=False)
     if df is None or df.empty:
         raise SymbolNotFound(symbol.upper())
-    df = df.rename(columns=str.lower)[["open", "high", "low", "close", "volume"]].dropna()
-    df.index = pd.to_datetime(df.index).date
+    df, unclosed = _adjust(df)
     # chart API 的 metadata 已含名稱、幣別、商品類型，不需再呼叫較慢的 ticker.info
     meta = getattr(ticker, "history_metadata", None) or {}
     return FetchResult(
@@ -116,6 +132,7 @@ def _yfinance_history(symbol: str, period: str) -> FetchResult:
         "yfinance",
         instrument_type=meta.get("instrumentType"),
         exchange=meta.get("fullExchangeName") or meta.get("exchangeName") or "",
+        unclosed=unclosed,
     )
 
 

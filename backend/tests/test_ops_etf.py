@@ -136,3 +136,18 @@ def test_concurrent_etf_profile_creation_reuses_existing(anon, monkeypatch):
     with SessionLocal() as db:
         row = etf_svc.get_profile(db, "SPY")
         assert row.symbol == "SPY" and row.name == "other"
+
+
+def test_request_metrics_use_route_templates(client):
+    """標籤是路由樣板，不是實際路徑：每個代號一條時間序列會讓 Prometheus 的資料一直變多"""
+    client.post("/api/assets", json={"symbol": "AAPL"})
+    assert client.get("/api/assets/AAPL").status_code == 200
+    assert client.get("/api/analysis/AAPL/rating").status_code == 200
+    assert client.get("/api/no-such-page/AAPL").status_code == 404
+    lines = [
+        ln for ln in client.get("/metrics").text.splitlines() if ln.startswith("finapp_http_req")
+    ]
+    assert any('route="/api/assets/{symbol}"' in ln for ln in lines)
+    assert any('route="/api/analysis/{symbol}/rating"' in ln for ln in lines)
+    assert any('route="unmatched"' in ln for ln in lines)
+    assert not [ln for ln in lines if "AAPL" in ln]

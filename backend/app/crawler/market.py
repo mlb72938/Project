@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import numpy as np
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -198,5 +199,12 @@ def fetch_expectations(db: Session, symbol: str, max_age_hours: int = 6) -> Anal
         snap = AnalystSnapshot(symbol=symbol)
         db.add(snap)
     snap.data, snap.data_source, snap.fetched_at = data, source, now
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # 另一個請求同時建立了同一檔的資料：改用已寫入的那一筆
+        db.rollback()
+        if existing := db.get(AnalystSnapshot, symbol):
+            return existing
+        raise
     return snap
