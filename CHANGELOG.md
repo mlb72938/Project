@@ -6,6 +6,13 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.8.1](https://github.com/mlb72938/Project/compare/v1.8.0...v1.8.1) (2026-12-12)
+
+
+### CI/CD
+
+* deploy each release once, after CI passes ([#71](https://github.com/mlb72938/Project/issues/71)) ([2a84d48](https://github.com/mlb72938/Project/commit/2a84d48a88557f993ebd213595bb91112cd80737))
+
 ## [1.8.0](https://github.com/mlb72938/Project/compare/v1.7.1...v1.8.0) (2026-12-12)
 
 這一版可以自己更改密碼，也修正一批行情、新聞與監控資料的錯誤。
