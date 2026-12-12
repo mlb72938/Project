@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from app.i18n import tk, tr
-from app.services.analytics import TRADING_DAYS
+from app.services.analytics import TRADING_DAYS, sharpe_ratio
 from app.services.sector import SECTOR_LABEL, SectorInfo, SectorProfile, Trend, profile
 
 
@@ -154,8 +154,7 @@ def risk_factor(close: pd.Series, risk_free: float) -> Factor:
     if len(rets) < 20:
         return Factor("risk", tr("風險"), None, tr("資料不足"))
     vol = rets.std(ddof=1) * np.sqrt(TRADING_DAYS)
-    ann = (window.iloc[-1] / window.iloc[0]) ** (TRADING_DAYS / len(rets)) - 1
-    sharpe = (ann - risk_free) / vol if vol > 0 else 0
+    sharpe = sharpe_ratio(rets, risk_free) or 0.0
     mdd = (window / window.cummax() - 1).min()
     s_vol = _lin(vol, 0.6, 0.1)  # 波動越低分數越高
     s_dd = _lin(mdd, -0.5, -0.05)

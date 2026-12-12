@@ -18,11 +18,11 @@ def test_watchlist_and_analysis(client):
     assert len(client.get("/api/assets").json()) == 1
 
     prices = client.get("/api/assets/AAPL/prices?period=3mo").json()
-    assert len(prices) == 63
+    assert len(prices) == 64  # 63 筆日報酬
 
     a = client.get("/api/analysis/AAPL?period=1y").json()
     assert a["data_source"] == "demo"
-    assert len(a["series"]) == 252
+    assert len(a["series"]) == 253  # 252 筆日報酬
     last = a["series"][-1]
     for key in (
         "sma60",
@@ -43,6 +43,17 @@ def test_watchlist_and_analysis(client):
     # 指標以完整歷史計算，因此區間第一天也已有 SMA60
     assert a["series"][0]["sma60"] is not None
     assert {"sortino_ratio", "calmar_ratio"} <= a["metrics"].keys()
+    # 概覽與風險分頁的「1 年」是同一段區間，數字要一致
+    year = next(
+        h for h in client.get("/api/analysis/AAPL/risk").json()["horizons"] if h["horizon"] == "1Y"
+    )
+    for key, other in (
+        ("sharpe_ratio", "sharpe"),
+        ("sortino_ratio", "sortino"),
+        ("annualized_volatility", "volatility"),
+        ("period_return", "total_return"),
+    ):
+        assert a["metrics"][key] == pytest.approx(year[other]), key
 
     assert client.delete("/api/assets/AAPL").status_code == 204
     assert client.get("/api/assets").json() == []

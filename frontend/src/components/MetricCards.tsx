@@ -12,7 +12,7 @@ export default function MetricCards({ m }: { m: Metrics }) {
     [t("區間報酬"), m.period_return, P, toneOf(m.period_return), ""],
     [t("年化報酬"), m.annualized_return, P, toneOf(m.annualized_return), ""],
     [t("年化波動"), m.annualized_volatility, P, "", t("日報酬標準差 × √252")],
-    [t("夏普值"), m.sharpe_ratio, N, toneOf(m.sharpe_ratio), t("(年化報酬 − 無風險利率) / 年化波動")],
+    [t("夏普值"), m.sharpe_ratio, N, toneOf(m.sharpe_ratio), t("(日報酬平均 × 252 − 無風險利率) / 年化波動")],
     ["Sortino", m.sortino_ratio, N, toneOf(m.sortino_ratio), t("只以下檔波動衡量風險的夏普值")],
     ["Calmar", m.calmar_ratio, N, toneOf(m.calmar_ratio), t("年化報酬 / |最大回撤|")],
     [t("最大回撤"), m.max_drawdown, P, "down", t("區間內從高點到低點的最大跌幅")],

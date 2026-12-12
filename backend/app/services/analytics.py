@@ -28,6 +28,37 @@ def max_drawdown(close: pd.Series) -> float:
 
 
 # ---------------------------------------------------------------- 風險報酬指標
+def annualized_mean(rets: pd.Series) -> float:
+    """年化平均報酬：日報酬的算術平均 × 252（夏普與 Sortino 的分子）"""
+    return float(rets.mean() * TRADING_DAYS)
+
+
+def sharpe_ratio(rets: pd.Series, risk_free: float) -> float | None:
+    """夏普值 =（年化平均報酬 − 無風險利率）/ 年化波動；波動為 0 時回傳 None。
+
+    全站用同一個定義。分子是算術平均，不是畫面上的「年化報酬」（幾何）：資產配置的
+    組合報酬是各資產平均報酬的加權和，只有算術平均才成立，兩邊才能互相比較。
+    """
+    vol = float(rets.std(ddof=1) * np.sqrt(TRADING_DAYS)) if len(rets) > 1 else 0.0
+    return (annualized_mean(rets) - risk_free) / vol if vol > 0 else None
+
+
+def downside_deviation(rets: pd.Series) -> float:
+    """年化下檔波動：下跌日報酬的平方和除以「全部」天數（上漲日以 0 計）再開根號。
+
+    只除以下跌天數會高估下檔波動，而且下跌天數越少的商品高估越多。
+    """
+    if not len(rets):
+        return 0.0
+    return float(np.sqrt((rets.clip(upper=0) ** 2).mean()) * np.sqrt(TRADING_DAYS))
+
+
+def sortino_ratio(rets: pd.Series, risk_free: float) -> float | None:
+    """Sortino =（年化平均報酬 − 無風險利率）/ 下檔波動；沒有下跌日時回傳 None。"""
+    down = downside_deviation(rets)
+    return (annualized_mean(rets) - risk_free) / down if down > 0 else None
+
+
 def compute_metrics(
     close: pd.Series, risk_free: float = 0.0, benchmark: pd.Series | None = None
 ) -> dict:
@@ -36,10 +67,6 @@ def compute_metrics(
     period_return = float(close.iloc[-1] / close.iloc[0] - 1)
     ann_ret = float((1 + period_return) ** (TRADING_DAYS / n) - 1) if n > 0 else 0.0
     ann_vol = float(rets.std(ddof=1) * np.sqrt(TRADING_DAYS)) if n > 1 else 0.0
-    sharpe = (ann_ret - risk_free) / ann_vol if ann_vol > 0 else 0.0
-    downside = rets[rets < 0]
-    down_dev = float(np.sqrt((downside**2).mean()) * np.sqrt(TRADING_DAYS)) if len(downside) else 0
-    sortino = (ann_ret - risk_free) / down_dev if down_dev > 0 else 0.0
     mdd = max_drawdown(close)
     calmar = ann_ret / abs(mdd) if mdd < 0 else 0.0
     var_95 = float(np.percentile(rets, 5)) if n > 0 else 0.0
@@ -53,8 +80,8 @@ def compute_metrics(
         "period_return": period_return,
         "annualized_return": ann_ret,
         "annualized_volatility": ann_vol,
-        "sharpe_ratio": float(sharpe),
-        "sortino_ratio": float(sortino),
+        "sharpe_ratio": sharpe_ratio(rets, risk_free) or 0.0,
+        "sortino_ratio": sortino_ratio(rets, risk_free) or 0.0,
         "calmar_ratio": float(calmar),
         "max_drawdown": mdd,
         "var_95": var_95,

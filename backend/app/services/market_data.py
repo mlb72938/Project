@@ -12,7 +12,13 @@ from app.errors import describe
 
 logger = logging.getLogger(__name__)
 
+# 各期間的日報酬筆數；n 筆報酬需要 n + 1 個收盤價，截取時用 period_bars()
 PERIOD_DAYS = {"3mo": 63, "6mo": 126, "1y": 252, "2y": 504, "3y": 756, "5y": 1260}
+
+
+def period_bars(period: str) -> int:
+    """期間對應的收盤價筆數（多一筆當起點，和風險分頁、評分的區間一致）"""
+    return PERIOD_DAYS.get(period, 252) + 1
 
 
 class MarketDataError(Exception):

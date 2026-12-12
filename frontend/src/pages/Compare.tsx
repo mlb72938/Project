@@ -31,8 +31,13 @@ export default function Compare() {
       setData(null);
       return;
     }
+    // 連續點選時，較早送出的請求可能較晚回來：換了選擇就忽略舊的回應，避免蓋掉新結果
+    let stale = false;
     setError("");
-    api.compare(selected, period).then(setData).catch((e) => setError(e.message));
+    api.compare(selected, period)
+      .then((d) => { if (!stale) setData(d); })
+      .catch((e) => { if (!stale) setError(e.message); });
+    return () => { stale = true; };
   }, [selected, period]);
 
   const toggle = (s: string) =>
