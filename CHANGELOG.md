@@ -6,6 +6,14 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.8.3](https://github.com/mlb72938/Project/compare/v1.8.2...v1.8.3) (2026-12-12)
+
+
+### 錯誤修正
+
+* correlation between Taiwan and US assets was underestimated ([#77](https://github.com/mlb72938/Project/issues/77)) ([5faf4d5](https://github.com/mlb72938/Project/commit/5faf4d528913b180cd46088681f35549fcbe7ca4))
+* one Sharpe definition on every page, correct Sortino, and stale Compare results ([#76](https://github.com/mlb72938/Project/issues/76)) ([2dc4ecb](https://github.com/mlb72938/Project/commit/2dc4ecb3b0ce7cb1cfcae1e0d642879606a1f78a))
+
 ## [1.8.2](https://github.com/mlb72938/Project/compare/v1.8.1...v1.8.2) (2026-12-12)
 
 這一版修正頁面偶爾出現的 500 錯誤，並補上台股 ETF 缺少的收盤價。
