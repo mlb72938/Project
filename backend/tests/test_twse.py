@@ -352,7 +352,10 @@ def test_due_after_close_checkpoints(anon):
         )
         db.commit()
         at = lambda h, m, d=4: datetime(2026, 12, d, h, m, tzinfo=UTC)  # noqa: E731
-        assert not jobs.due(db, "tw_etf_info", 6, now=at(9, 20))  # 17:20：還沒到收盤後更新時點
-        assert jobs.due(db, "tw_etf_info", 6, now=at(9, 40))  # 17:40：過了 17:30
-        assert jobs.due(db, "tw_etf_info", 6, now=at(14, 1))  # 超過 6 小時
+        due = lambda now: jobs.due(db, "tw_etf_info", 6, now=now, after_close=True)  # noqa: E731
+        assert not due(at(9, 20))  # 17:20：還沒到收盤後更新時點
+        assert due(at(9, 40))  # 17:40：過了 17:30
+        assert due(at(14, 1))  # 超過 6 小時
         assert jobs.due(db, "never_ran", 6)
+        # 每週的工作不套用收盤後更新時點（以前回測每天跑兩次）
+        assert not jobs.due(db, "tw_etf_info", 24 * 7, now=at(9, 40))

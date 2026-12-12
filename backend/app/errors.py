@@ -187,6 +187,8 @@ def describe(exc: BaseException) -> str:
 FIELD_ZH: dict[str, str] = {
     "username": tk("帳號"),
     "password": tk("密碼"),
+    "current_password": tk("目前的密碼"),
+    "new_password": tk("新密碼"),
     "email": "Email",
     "symbol": tk("代號"),
     "symbols": tk("商品清單"),

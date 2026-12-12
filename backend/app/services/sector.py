@@ -110,6 +110,7 @@ TW_INDUSTRY: dict[str, tuple[str, str, str | None]] = {
     "36": (tk("數位雲端"), "technology", tk("數位雲端類指數")),
     "37": (tk("運動休閒"), "consumer_cyclical", tk("運動休閒類指數")),
     "38": (tk("居家生活"), "consumer_defensive", tk("居家生活類指數")),
+    "91": (tk("存託憑證"), "default", None),
 }
 # 電信業者在官方分類屬於「通信網路業」，財務特性接近公用事業，改用通訊服務門檻
 TELECOM = {"2412", "3045", "4904"}

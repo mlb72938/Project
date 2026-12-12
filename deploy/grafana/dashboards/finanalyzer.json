@@ -601,7 +601,7 @@
         {
           "refId": "A",
           "expr": "finapp_crawl_last_success_age_seconds / 3600",
-          "legendFormat": "{{job}}",
+          "legendFormat": "{{crawl_job}}",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -647,7 +647,7 @@
         {
           "refId": "A",
           "expr": "finapp_crawl_failures_24h",
-          "legendFormat": "{{job}}",
+          "legendFormat": "{{crawl_job}}",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"

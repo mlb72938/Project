@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select
 
 from app.crawler import feeds, jobs, sentiment
 from app.database import SessionLocal
@@ -175,3 +176,106 @@ def test_japanese_news_queries(anon, monkeypatch):
     assert sum("ceid=JP:ja" in u for u in google) == 2  # 日股 + 7203.T
     assert any("7203" in u and "ceid=JP:ja" in u for u in google)
     assert any("ceid=TW:zh-Hant" in u and "%E5%8F%B0%E7%A9%8D%E9%9B%BB" in u for u in google)
+
+
+def test_watched_prices_refresh_stale_assets(client):
+    """觀察清單與持倉中超過 12 小時沒更新的商品由爬蟲更新（清單頁只讀資料庫）"""
+    from datetime import timedelta
+
+    from app.models import Asset
+
+    client.post("/api/assets", json={"symbol": "AAPL"})
+    client.post("/api/assets", json={"symbol": "MSFT"})
+    client.post("/api/portfolio/holdings", json={"symbol": "TLT", "quantity": 1, "avg_cost": 90})
+    old = datetime.now(UTC) - timedelta(days=3)
+    with SessionLocal() as db:
+        for a in db.scalars(select(Asset)):
+            a.updated_at = old
+        db.query(Asset).filter(Asset.symbol == "MSFT").update({"updated_at": datetime.now(UTC)})
+        db.commit()
+        run = jobs.refresh_watched_prices(db)
+        assert run.status == "success" and run.items == 2  # AAPL、TLT；MSFT 還新
+        fresh = {
+            a.symbol for a in db.scalars(select(Asset)) if a.updated_at.replace(tzinfo=UTC) > old
+        }
+    assert fresh == {"AAPL", "MSFT", "TLT"}
+
+
+def test_interrupted_runs_are_closed(anon):
+    from datetime import timedelta
+
+    from app.models import CrawlRun
+
+    with SessionLocal() as db:
+        now = datetime.now(UTC)
+        db.add(CrawlRun(job="market_news", status="running", started_at=now - timedelta(days=4)))
+        db.add(CrawlRun(job="tw_chips", status="running", started_at=now))  # 還在執行
+        db.commit()
+        assert jobs.close_interrupted_runs(db) == 1
+        runs = {r.job: r for r in db.scalars(select(CrawlRun))}
+    assert runs["market_news"].status == "failed" and "中斷" in runs["market_news"].error
+    assert runs["tw_chips"].status == "running"
+
+
+def test_old_news_is_not_kept(anon):
+    """發布超過保留天數的新聞不存、已存的也清除（以前只看抓取時間，RSS 偶爾回傳幾個月前的文章）"""
+    from datetime import timedelta
+
+    from app.models import NewsArticle
+
+    now = datetime.now(UTC)
+    items = [
+        {
+            "title": "新",
+            "url": "https://ex.com/new",
+            "source": "",
+            "summary": "",
+            "published_at": now,
+        },
+        {
+            "title": "舊",
+            "url": "https://ex.com/old",
+            "source": "",
+            "summary": "",
+            "published_at": now - timedelta(days=200),
+        },
+    ]
+    with SessionLocal() as db:
+        assert jobs.save_articles(db, items, "symbol", "AAPL") == 1
+        db.add(
+            NewsArticle(
+                title="以前存的舊文",
+                url="https://ex.com/older",
+                source="",
+                summary="",
+                category="symbol",
+                tag="AAPL",
+                sentiment=0,
+                published_at=now - timedelta(days=90),
+            )
+        )
+        db.commit()
+        assert jobs.purge_old_news(db) == 1
+        assert [n.title for n in db.scalars(select(NewsArticle))] == ["新"]
+
+
+def test_tw_symbol_news_uses_chinese_name(anon, monkeypatch):
+    """台股個股以證交所中文簡稱搜尋（yfinance 的英文法定名稱搜中文新聞會混入不相關結果）"""
+    from app.models import TwSecurity
+
+    calls = []
+    monkeypatch.setattr(feeds.httpx, "get", lambda url, **kw: calls.append(url) or FakeResp())
+    with SessionLocal() as db:
+        db.add(
+            TwSecurity(
+                code="2330",
+                market="TWSE",
+                name="台積電",
+                industry_code="24",
+                updated_at=datetime.now(UTC),
+            )
+        )
+        db.commit()
+        jobs.crawl_symbol_news(db, "2330.TW", "TAIWAN SEMICONDUCTOR MANUFACTURING")
+    google = [u for u in calls if "news.google.com" in u]
+    assert google and "%E5%8F%B0%E7%A9%8D%E9%9B%BB" in google[0] and "TAIWAN" not in google[0]

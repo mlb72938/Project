@@ -26,11 +26,32 @@ const PROFILES: Array<[RiskProfile, string, string]> = [
 
 export default function Settings() {
   const theme = useTheme();
-  const { user, setUser } = useAuth();
+  const { user, setUser, changePassword } = useAuth();
   const { lang, setLang } = useLang();
   const [email, setEmail] = useState(user?.email ?? "");
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
+  const [pw, setPw] = useState({ current: "", next: "", again: "" });
+  const [pwBusy, setPwBusy] = useState(false);
+
+  const submitPassword = async () => {
+    setError("");
+    if (pw.next !== pw.again) {
+      setError(t("兩次輸入的新密碼不一致"));
+      return;
+    }
+    setPwBusy(true);
+    try {
+      await changePassword(pw.current, pw.next);
+      setPw({ current: "", next: "", again: "" });
+      setMsg(t("密碼已變更；其他裝置需要重新登入。"));
+      window.setTimeout(() => setMsg(""), 4000);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPwBusy(false);
+    }
+  };
 
   const save = async (patch: Parameters<typeof api.updateMe>[0], ok: string) => {
     setError("");
@@ -55,6 +76,18 @@ export default function Settings() {
         <input type="email" placeholder={t("Email（選填）")} value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />
         <button>{t("儲存")}</button>
       </form>
+
+      <h2>{t("變更密碼")}</h2>
+      <form className="toolbar" onSubmit={(e) => { e.preventDefault(); submitPassword(); }}>
+        <input type="password" autoComplete="current-password" required placeholder={t("目前的密碼")} aria-label={t("目前的密碼")}
+          value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
+        <input type="password" autoComplete="new-password" required minLength={8} maxLength={72} placeholder={t("新密碼（至少 8 個字元）")} aria-label={t("新密碼")}
+          value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+        <input type="password" autoComplete="new-password" required minLength={8} maxLength={72} placeholder={t("再輸入一次新密碼")} aria-label={t("再輸入一次新密碼")}
+          value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} />
+        <button disabled={pwBusy}>{t("變更密碼")}</button>
+      </form>
+      <p className="muted small-text">{t("連續輸錯 5 次密碼，帳號會鎖定 15 分鐘。")}</p>
 
       <h2>{t("語言")}</h2>
       <div className="option-grid">

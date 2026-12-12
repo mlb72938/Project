@@ -10,6 +10,9 @@ def test_version_and_metrics(client):
     body = m.text
     assert 'finapp_http_requests_total{method="GET",route="/api/assets",status="200"}' in body
     assert "finapp_db_up 1.0" in body and "finapp_build_info" in body
+    # 爬蟲指標的 label 不能叫 job：Prometheus 會改名成 exported_job，告警與圖例會顯示 backend
+    assert 'finapp_crawl_failures_24h{crawl_job="market_news"}' in body
+    assert "{job=" not in body
 
 
 def test_alert_webhook_requires_token_and_stores(client, monkeypatch):

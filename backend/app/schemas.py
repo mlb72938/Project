@@ -24,6 +24,11 @@ class LoginIn(BaseModel):
     password: str = Field(max_length=72)
 
 
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(max_length=72)
+    new_password: str = Field(min_length=8, max_length=72)
+
+
 RiskProfile = Literal["conservative", "balanced", "aggressive"]
 BaseCurrency = Literal["TWD", "USD", "JPY", "EUR", "HKD"]  # 與 services.fx.BASE_CURRENCIES 一致
 

@@ -3,6 +3,7 @@ import { getLang, t, tk, translated } from "./i18n";
 /** 爬蟲工作的名稱（系統狀態、市場概況共用） */
 const JOB_LABEL: Record<string, string> = translated({
   market_overview: tk("市場概況"),
+  watched_prices: tk("觀察清單與持倉行情"),
   market_news: tk("市場新聞"),
   industry_news: tk("產業新聞"),
   tw_securities: tk("台股證券名稱與收盤價"),
@@ -35,6 +36,9 @@ export function newsTagLabel(tag: string) {
 /** 證交所「基金類型」（例如「國內成分證券指數股票型基金」）→ 簡短說明；中文介面顯示原文 */
 const ETF_CATEGORY: [string, string][] = [
   ["主動", tk("主動式 ETF")], // i18n-ignore
+  ["連結", tk("連結式 ETF")], // i18n-ignore
+  ["境外", tk("境外 ETF")], // i18n-ignore
+  ["平衡", tk("平衡型 ETF")], // i18n-ignore
   ["槓桿", tk("槓桿／反向 ETF")], // i18n-ignore
   ["反向", tk("槓桿／反向 ETF")], // i18n-ignore
   ["債", tk("債券 ETF")], // i18n-ignore

@@ -12,12 +12,15 @@ export default defineConfig({
     },
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        // Vite 8（Rolldown）只支援函式形式的 manualChunks
-        manualChunks(id: string) {
-          if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) return "react";
-          if (/[\\/]node_modules[\\/](recharts|recharts-scale|victory-vendor|d3-[^\\/]+)[\\/]/.test(id)) return "charts";
+        // Rolldown 的分組會把相依模組一起收進同一個 chunk：react 的優先順序較高，
+        // 才不會因為 recharts 依賴 react 而被收進 charts，讓每個頁面（含登入頁）都要下載圖表套件
+        codeSplitting: {
+          groups: [
+            { name: "react", test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/, priority: 2 },
+            { name: "charts", test: /[\\/]node_modules[\\/](recharts|recharts-scale|victory-vendor|d3-[^\\/]+)[\\/]/, priority: 1 },
+          ],
         },
       },
     },

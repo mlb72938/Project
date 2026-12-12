@@ -133,9 +133,9 @@
   "近 5 分鐘 5xx 比例 {value}（門檻 5%）。": "5xx ratio over the last 5 minutes: {value} (threshold 5%).",
   "API 回應變慢": "API responses are slow",
   "p95 延遲 {value}（門檻 2 秒，已排除最佳化等重運算端點）。": "p95 latency {value} (threshold 2 seconds; heavy endpoints such as optimization are excluded).",
-  "爬蟲 {job} 超過 3 小時沒有成功": "Crawler {job} has not succeeded for over 3 hours",
+  "爬蟲 {crawl_job} 超過 3 小時沒有成功": "Crawler {crawl_job} has not succeeded for over 3 hours",
   "距上次成功 {value}。檢查 make crawler-logs 與網路連線。": "{value} since the last success. Check make crawler-logs and the network connection.",
-  "爬蟲 {job} 近 24 小時失敗 {value} 次": "Crawler {job} failed {value} times in the last 24 hours",
+  "爬蟲 {crawl_job} 近 24 小時失敗 {value} 次": "Crawler {crawl_job} failed {value} times in the last 24 hours",
   "來源網站可能變更格式或封鎖請求。": "The source website may have changed its format or be blocking requests.",
   "{dataset} 資料驗證失敗 {value} 次（近 24 小時）": "{dataset} failed data validation {value} times (last 24 hours)",
   "爬到的資料未通過驗證，已保留舊資料。到「系統狀態」頁查看原因，常見是來源網站改版。": "The crawled data failed validation, so the previous data was kept. See the System page for the reason; it is usually a redesign of the source website.",
@@ -506,5 +506,13 @@
   "總分 {score} 超出 0～100": "Total score {score} is outside 0–100",
   "{factor} 分數 {score}": "{factor} score {score}",
   "權重合計 {total}": "Weights add up to {total}",
-  "日股": "Japan stocks"
+  "日股": "Japan stocks",
+  "存託憑證": "Depositary receipts",
+  "爬蟲中斷：行程在完成前結束（例如重新部署或主機暫停）": "Crawler interrupted: the process ended before the run finished (for example a redeploy or the host being paused)",
+  "密碼錯誤次數過多，帳號暫時鎖定，請 {minutes} 分鐘後再試": "Too many wrong passwords. The account is temporarily locked; try again in {minutes} minutes",
+  "密碼已變更，請重新登入": "Your password was changed. Please log in again",
+  "目前的密碼不正確": "The current password is incorrect",
+  "新密碼不能與目前的密碼相同": "The new password must be different from the current one",
+  "目前的密碼": "Current password",
+  "新密碼": "New password"
 }

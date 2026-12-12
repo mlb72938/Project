@@ -22,7 +22,7 @@ from app.crawler import (
 )
 from app.errors import describe
 from app.i18n import DEFAULT, tk, use_lang
-from app.models import Asset, CrawlRun, EtfProfile, Holding, NewsArticle, WatchlistItem
+from app.models import Asset, CrawlRun, EtfProfile, Holding, NewsArticle, TwSecurity, WatchlistItem
 from app.services import prices
 
 logger = logging.getLogger(__name__)
@@ -69,9 +69,13 @@ def save_articles(db: Session, items: list[dict], category: str, tag: str) -> in
         return 0
     urls = [i["url"] for i in items]
     existing = set(db.scalars(select(NewsArticle.url).where(NewsArticle.url.in_(urls))))
+    cutoff = _news_cutoff()
     added = 0
     for it in items:
         if it["url"] in existing:
+            continue
+        published = it.get("published_at")
+        if published is not None and published < cutoff:  # 超過保留天數的舊新聞（RSS 偶爾回傳）
             continue
         existing.add(it["url"])
         db.add(
@@ -126,7 +130,10 @@ def crawl_symbol_news(db: Session, symbol: str, name: str = "") -> CrawlRun:
         if sym.endswith(".T"):  # 東證：日文新聞；yfinance 只有英文名稱，以代號搜尋較準
             query, lang = f"{code} 株価 when:14d", "ja"
         else:
-            query, lang = f"{name or code} 股票 when:14d", "zh"
+            # 台股用證交所的中文簡稱（yfinance 是英文法定名稱，搜中文新聞會混入不相關的結果）
+            tw = db.get(TwSecurity, code) if sym.endswith((".TW", ".TWO")) else None
+            label = (tw.name if tw and tw.name else "") or name or code
+            query, lang = f"{label} 股票 when:14d", "zh"
         items += feeds.fetch_feed(feeds.google_news_url(query, lang), limit=20)
         return save_articles(db, items, "symbol", sym)
 
@@ -160,13 +167,79 @@ def symbol_news_due(db: Session, assets: list[Asset], now: datetime | None = Non
     return sorted(due_, key=age, reverse=True)[:SYMBOL_NEWS_PER_ROUND]
 
 
+PRICE_REFRESH_PER_ROUND = 15
+
+
+def refresh_watched_prices(db: Session, limit: int = PRICE_REFRESH_PER_ROUND) -> CrawlRun:
+    """觀察清單與持倉的商品：行情超過 prices.STALE_AFTER 就更新，最久沒更新的優先。
+
+    觀察清單與投資組合頁只讀資料庫（逐檔連線太慢），沒有人打開個股頁的商品就靠這裡更新。
+    """
+
+    def work() -> int:
+        stale = datetime.now(UTC) - prices.STALE_AFTER
+        held = select(Holding.asset_id)
+        watched = select(WatchlistItem.asset_id)
+        pending = db.scalars(
+            select(Asset)
+            .where(
+                Asset.id.in_(watched) | Asset.id.in_(held),
+                Asset.updated_at.is_(None) | (Asset.updated_at < stale),
+            )
+            .order_by(Asset.updated_at.asc().nulls_first())
+            .limit(limit)
+        ).all()
+        n, errors = 0, []
+        for asset in pending:
+            try:
+                prices.refresh_prices(db, asset)
+                n += 1
+            except Exception as exc:  # noqa: BLE001 - 單檔失敗不影響其他商品
+                db.rollback()
+                errors.append(f"{asset.symbol}：{describe(exc)}")
+                logger.warning("%s 行情更新失敗：%s", asset.symbol, exc)
+        if errors and n == 0:
+            raise RuntimeError("；".join(errors)[:2000])
+        return n
+
+    return _run(db, "watched_prices", work)
+
+
+INTERRUPTED_AFTER = timedelta(hours=1)
+
+
+def close_interrupted_runs(db: Session) -> int:
+    """行程在完成前結束（重新部署、主機暫停）留下的「執行中」紀錄改成失敗"""
+    runs = db.scalars(
+        select(CrawlRun).where(
+            CrawlRun.status == "running",
+            CrawlRun.started_at < datetime.now(UTC) - INTERRUPTED_AFTER,
+        )
+    ).all()
+    for run in runs:
+        run.status = "failed"
+        run.error = tk("爬蟲中斷：行程在完成前結束（例如重新部署或主機暫停）")
+        run.finished_at = run.finished_at or datetime.now(UTC)
+    db.commit()
+    return len(runs)
+
+
 def refresh_market_overview(db: Session) -> CrawlRun:
     return _run(db, "market_overview", lambda: market.refresh_overview(db))
 
 
+def _news_cutoff() -> datetime:
+    return datetime.now(UTC) - timedelta(days=get_settings().news_retention_days)
+
+
 def purge_old_news(db: Session) -> int:
-    cutoff = datetime.now(UTC) - timedelta(days=get_settings().news_retention_days)
-    res = db.execute(delete(NewsArticle).where(NewsArticle.fetched_at < cutoff))
+    """抓取或發布超過保留天數的新聞（RSS 偶爾回傳幾個月前的文章）"""
+    cutoff = _news_cutoff()
+    res = db.execute(
+        delete(NewsArticle).where(
+            (NewsArticle.fetched_at < cutoff) | (NewsArticle.published_at < cutoff)
+        )
+    )
     db.commit()
     return res.rowcount or 0
 
@@ -231,8 +304,15 @@ TAIPEI = ZoneInfo("Asia/Taipei")
 AFTER_CLOSE = (time(17, 30), time(20, 30))
 
 
-def due(db: Session, job: str, every_hours: float, now: datetime | None = None) -> bool:
-    """距上次成功超過 every_hours，或今天（平日）已過收盤後的更新時點、但之後還沒成功跑過"""
+def due(
+    db: Session,
+    job: str,
+    every_hours: float,
+    now: datetime | None = None,
+    after_close: bool = False,
+) -> bool:
+    """距上次成功超過 every_hours；after_close=True（台股每日資料）時，
+    平日過了收盤後的更新時點、但之後還沒成功跑過也算到期"""
     last = db.scalar(
         select(func.max(CrawlRun.started_at)).where(
             CrawlRun.job == job, CrawlRun.status == "success"
@@ -244,6 +324,8 @@ def due(db: Session, job: str, every_hours: float, now: datetime | None = None) 
     now = now or datetime.now(UTC)
     if now - last >= timedelta(hours=every_hours):
         return True
+    if not after_close:
+        return False
     local = now.astimezone(TAIPEI)
     if local.weekday() >= 5:
         return False
@@ -255,7 +337,7 @@ def due(db: Session, job: str, every_hours: float, now: datetime | None = None) 
 
 
 def tw_etf_info_due(db: Session) -> bool:
-    return due(db, "tw_etf_info", get_settings().tw_etf_refresh_hours)
+    return due(db, "tw_etf_info", get_settings().tw_etf_refresh_hours, after_close=True)
 
 
 def refresh_tw_etf_info(db: Session) -> CrawlRun:
@@ -313,25 +395,28 @@ def refresh_etf_holdings(db: Session) -> CrawlRun:
 
 
 def run_all(db: Session) -> list[CrawlRun]:
+    if n := close_interrupted_runs(db):
+        logger.warning("%d 筆爬蟲紀錄停在執行中（行程中斷），已改為失敗", n)
     runs = [reclassify_assets(db)]  # 先修正類型，後面的 ETF 更新才會包含被誤記成股票的 ETF
-    if due(db, "tw_securities", 12):  # 先更新交易簡稱，ETF 官方資料才會用到正確名稱
+    # 先更新交易簡稱，ETF 官方資料才會用到正確名稱
+    if due(db, "tw_securities", 12, after_close=True):
         runs.append(refresh_tw_securities(db))
     if tw_etf_info_due(db):
         runs.append(refresh_tw_etf_info(db))
     # 歷史還沒補齊時每輪都跑（每輪補 25 天），補齊後每 6 小時與收盤後更新
     backfilling = get_settings().market_data_provider != "demo" and tw_market.missing_days(db)
-    if due(db, "tw_industry_index", 6) or backfilling:
+    if due(db, "tw_industry_index", 6, after_close=True) or backfilling:
         runs.append(refresh_tw_industry_index(db))
     # 籌碼在產業指數之後：上市回補以產業指數的日期為交易日曆
-    if due(db, "tw_chips", 6) or tw_chips.pending(db):
+    if due(db, "tw_chips", 6, after_close=True) or tw_chips.pending(db):
         runs.append(refresh_tw_chips(db))
-    if due(db, "tw_dividends", 12):
+    if due(db, "tw_dividends", 12, after_close=True):
         runs.append(refresh_tw_dividends(db))
-    runs += [refresh_market_overview(db), crawl_market_news(db)]
+    runs += [refresh_market_overview(db), refresh_watched_prices(db), crawl_market_news(db)]
     if due(db, "industry_news", 2):  # 產業新聞變化較慢，每 2 小時一次（減少 Google News 429）
         runs.append(crawl_industry_news(db))
     runs.append(refresh_etf_profiles(db))
-    if due(db, "etf_holdings", 12):
+    if due(db, "etf_holdings", 12, after_close=True):
         runs.append(refresh_etf_holdings(db))
     if due(db, "rating_calibration", 24 * 7):
         runs.append(refresh_rating_calibration(db))

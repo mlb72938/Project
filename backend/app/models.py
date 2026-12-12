@@ -35,6 +35,13 @@ class User(Base):
     base_currency: Mapped[str] = mapped_column(String(3), default="TWD", server_default="TWD")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 登入鎖定：連續輸錯 security.MAX_FAILED_LOGINS 次後鎖定一段時間
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 改密碼時間：之前簽發的 token 一律失效（其他裝置需要重新登入）
+    password_changed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     watchlist: Mapped[list["WatchlistItem"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
