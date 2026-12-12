@@ -6,6 +6,25 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.8.2](https://github.com/mlb72938/Project/compare/v1.8.1...v1.8.2) (2026-12-12)
+
+這一版修正頁面偶爾出現的 500 錯誤，並補上台股 ETF 缺少的收盤價。
+
+- **頁面偶爾出現 500 錯誤**：行情過期時，同時送出的幾個請求會重複寫入同一檔商品的行情，其中一個就會失敗。比較、ETF 比較、資產配置與個股評價頁都可能遇到，現在已修正。
+- **台股 ETF 缺少最新一天的行情**：Yahoo 有時沒有提供收盤價，那一天就會整天不見。例如 0050 在 12-11 收 86.15，畫面卻停在前一天的 91.10，投資組合市值也跟著偏高。現在改用證交所、櫃買中心的官方收盤價補上。
+- **台股收盤後更快更新**：觀察清單與持倉中的台股，官方公布較新的收盤價後，爬蟲不必等滿 12 小時就會更新。
+- **監控**：API 指標改回依頁面統計，不再每個股票代號各記一筆。
+- **部署**：更換容器前會先保存舊容器的日誌（`.deploy/logs/`，最近 10 份），之後才查得到部署前的錯誤。
+- **測試環境**：CI 使用的 Python 與 Node 版本和正式環境一致；每日資料來源檢查遇到單次逾時會先重試，不再直接判定失敗。
+
+**升級注意**：沒有資料庫遷移，也不需要修改 `.env`。若有自訂的 Prometheus 查詢或圖表用 `route` 篩選實際路徑（例如 `/api/assets/AAPL`），要改成路由樣板（例如 `/api/assets/{symbol}`）。
+
+
+### 錯誤修正
+
+* 500 errors when pages refresh the same prices, and missing ETF closes ([#73](https://github.com/mlb72938/Project/issues/73)) ([e0d9bdd](https://github.com/mlb72938/Project/commit/e0d9bdde344daa7769009b3f6f0d195c71c45c46))
+* refresh Taiwan assets that are missing the latest official close ([#75](https://github.com/mlb72938/Project/issues/75)) ([fde0a49](https://github.com/mlb72938/Project/commit/fde0a4921a48cdcd5c7892e9f1d103467eccafbf))
+
 ## [1.8.1](https://github.com/mlb72938/Project/compare/v1.8.0...v1.8.1) (2026-12-12)
 
 這一版只調整部署流程與文件，介面與功能沒有變化。
