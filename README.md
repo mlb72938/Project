@@ -364,8 +364,8 @@ Caddy 使用官方映像加上 DuckDNS 模組（[caddy/Dockerfile](caddy/Dockerf
    - `ENABLE_VM_DEPLOY=true`
    - `PUBLIC_URL=https://<VM IP>`
    - 選填 `DEPLOY_DIR`，預設 `/opt/finanalyzer`
-   - 選填 `DEPLOY_MODE=release`：只部署正式版。預設是每次 main 成功都部署。
-4. 之後每次推送到 main：CI 通過 → 建置映像 → runner 在 VM 執行 `scripts/deploy.sh`。
+   - 選填 `DEPLOY_MODE=release`：只部署正式版（合併 release PR 的 commit）。預設是每次 main 成功都部署。
+4. 之後每次推送到 main：CI 通過 → 建置映像 → runner 在 VM 執行 `scripts/deploy.sh`。發佈正式版也走同一條路，CI 沒過就不會部署。
    - 部署流程：拉新映像 → 啟動並等健康檢查 → 經 HTTPS 做冒煙測試。
    - **任何一步失敗都會自動回滾到上一個版本**。
    - 部署紀錄在 GitHub 的 Environments → production。
@@ -514,9 +514,9 @@ cd backend && uv run python -m app.tools.rating_backtest --weeks 104
 | 工作流程 | 觸發 | 內容 |
 |---|---|---|
 | [ci.yml](.github/workflows/ci.yml) | push、PR | 後端 ruff、Alembic 檢查、pytest on PostgreSQL；前端 tsc 與 build；**infra**：compose、promtool（設定與告警規則測試）、amtool、caddy validate、Grafana JSON、shellcheck；**整套系統冒煙測試**：經 HTTPS 註冊與分析、Prometheus 有抓到後端、送出測試告警並確認後端有收到、Grafana 可用 |
-| [cd.yml](.github/workflows/cd.yml) | CI 成功、正式版發佈、手動 | 建置並推送映像到 GHCR（`sha-*`、`main`、`X.Y.Z`、`latest`），再由 self-hosted runner 部署到 VM（含冒煙測試與自動回滾） |
+| [cd.yml](.github/workflows/cd.yml) | CI 成功、正式版發佈、手動 | 建置並推送映像到 GHCR（`sha-*`、`main`、`X.Y.Z`、`latest`），再由 self-hosted runner 部署到 VM（含冒煙測試與自動回滾）。正式版發佈時只建置映像，等 main 的 CI 通過後才部署 |
 | [live-sources.yml](.github/workflows/live-sources.yml) | 每個交易日 20:45（台北）、手動 | 連線到 TWSE、TPEx、各投信的契約測試；來源改版時提早發現 |
-| [release.yml](.github/workflows/release.yml) | push main | release-please 自動維護版本號、CHANGELOG、Release PR；發佈時呼叫 CD |
+| [release.yml](.github/workflows/release.yml) | push main | release-please 自動維護版本號、CHANGELOG、Release PR；發佈時呼叫 CD 建置 `X.Y.Z` 與 `latest` 映像（不部署） |
 | Dependabot | 每週 | Python、npm、Docker、Actions 相依套件更新 |
 
 ## Podman

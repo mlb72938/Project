@@ -3,7 +3,8 @@ name: Release
 # 版本號自動化（release-please）：
 #  - 依 Conventional Commits 訊息判斷版本：fix: → 修訂號、feat: → 次版號、feat!: / BREAKING CHANGE → 主版號
 #  - main 每次有新 commit，就自動開 / 更新一個「Release PR」（內含 version.txt 與 CHANGELOG.md 的變更）
-#  - 合併 Release PR → 建立 Git 標籤 vX.Y.Z 與 GitHub Release，並呼叫 CD 建置正式版映像、部署
+#  - 合併 Release PR → 建立 Git 標籤 vX.Y.Z 與 GitHub Release，並呼叫 CD 建置正式版映像（X.Y.Z、latest）
+#    這裡不部署：等 main 的 CI 通過後，由 CD 的 workflow_run 部署同一個 commit
 # 需在 repo Settings → Actions → General 勾選「Allow GitHub Actions to create and approve pull requests」
 on:
   push:
