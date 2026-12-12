@@ -8,6 +8,7 @@ interface AuthState {
   register: (username: string, password: string, email: string) => Promise<void>;
   logout: () => void;
   setUser: (u: User) => void;
+  changePassword: (current: string, next: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -45,8 +46,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.user);
   };
 
+  // 改密碼後舊 token 全部失效：換成回傳的新 token，目前的裝置維持登入
+  const changePassword = async (current: string, next: string) => {
+    const res = await api.changePassword(current, next);
+    tokenStore.set(res.access_token);
+    setUser(res.user);
+  };
+
   return (
-    <AuthContext.Provider value={{ user, ready, login, register, logout, setUser }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ user, ready, login, register, logout, setUser, changePassword }}>{children}</AuthContext.Provider>
   );
 }
 

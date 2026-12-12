@@ -714,6 +714,8 @@ export const api = {
   login: (username: string, password: string) =>
     request<TokenOut>("/api/auth/login", json("POST", { username, password })),
   me: () => request<User>("/api/auth/me"),
+  changePassword: (current_password: string, new_password: string) =>
+    request<TokenOut>("/api/auth/password", json("POST", { current_password, new_password })),
   updateMe: (patch: Partial<Pick<User, "email" | "risk_profile" | "base_currency">>) => request<User>("/api/auth/me", json("PATCH", patch)),
   version: () => request<VersionInfo>("/api/version"),
   systemStatus: () => request<SystemStatus>("/api/ops/status"),

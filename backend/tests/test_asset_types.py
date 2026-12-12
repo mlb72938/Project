@@ -227,3 +227,50 @@ def test_concurrent_add_of_same_symbol_reuses_existing(client, monkeypatch):
     )
     assert r.status_code == 201, r.text
     assert len(client.get("/api/assets").json()) == 1
+
+
+def test_unrecorded_reverse_split_is_adjusted():
+    """台股單日變成 3 倍以上：資料來源沒還原的反分割（00632R 2024-12），之前的價格換算成同一基準"""
+    import pandas as pd
+
+    from app.services.prices import adjust_unrecorded_splits
+
+    idx = pd.to_datetime(["2024-11-27", "2024-11-28", "2024-11-29", "2024-12-02", "2024-12-03"])
+    frame = pd.DataFrame(
+        {
+            "open": [3.4, 3.4, 3.38, 23.1, 23.3],
+            "high": [3.5, 3.45, 3.4, 23.3, 23.5],
+            "low": [3.3, 3.35, 3.3, 22.9, 23.0],
+            "close": [3.42, 3.40, 3.38, 23.17, 23.30],
+            "volume": [7000, 7000, 7000, 1000, 1000],
+        },
+        index=idx,
+    )
+    out = adjust_unrecorded_splits("00632R.TW", frame)
+    ratio = 23.17 / 3.38
+    assert abs(out["close"].iloc[2] - 23.17) < 1e-9  # 分割前一天換算後與分割日相同
+    assert abs(out["close"].iloc[0] - 3.42 * ratio) < 1e-9
+    assert out["volume"].iloc[0] == round(7000 / ratio)
+    assert (out.iloc[3:] == frame.iloc[3:]).all().all()  # 分割日之後不動
+    assert out["close"].pct_change().abs().max() < 0.05
+    # 非台股（例如加密貨幣）不套用；台股的一般漲跌不受影響
+    assert adjust_unrecorded_splits("BTC-USD", frame) is frame
+    normal = frame.iloc[3:]
+    assert adjust_unrecorded_splits("0050.TW", normal) is normal
+
+
+def test_price_refresh_keeps_official_subtype(anon):
+    """代號判斷不出子類型（0050）時，保留證交所基金類型補上的子類型（以前每次更新行情都被清掉）"""
+    from app.database import SessionLocal
+    from app.models import Asset
+    from app.services import prices
+
+    with SessionLocal() as db:
+        asset = prices.ensure_asset(db, "0050.TW")
+        asset.asset_subtype = "國內"
+        db.commit()
+        prices.refresh_prices(db, asset)
+        assert asset.asset_type == "etf" and asset.asset_subtype == "國內"
+        lev = prices.ensure_asset(db, "00631L.TW")  # 代號字尾可判斷時以字尾為準
+        assert lev.asset_subtype == "槓桿"
+        assert db.get(Asset, asset.id).asset_subtype == "國內"

@@ -24,6 +24,8 @@
 
 ### 帳號與活動紀錄
 - **註冊與登入**：密碼以 bcrypt 雜湊保存。登入後取得 JWT，有效期 12 小時。
+  - **登入鎖定**：同一個帳號連續輸錯 5 次密碼，鎖定 15 分鐘（回 429，附 `Retry-After`）；成功登入後歸零。
+  - **變更密碼**（「設定」頁）：需輸入目前的密碼。改完後之前簽發的 token 全部失效，其他裝置需要重新登入，目前的裝置換新 token 維持登入。
 - **資料隔離**：每位使用者有自己的觀察清單和投資組合。行情快取則所有人共用，避免重複抓取。
 - **輸入紀錄**：所有 `/api` 請求都會寫入 `audit_logs` 表，由 ASGI 中介層 [app/audit.py](backend/app/audit.py) 負責。
   - 記錄欄位：使用者、方法、路徑、查詢參數、JSON 內容、狀態碼、IP、User-Agent、耗時。
@@ -39,6 +41,8 @@
 - **查無代號直接拒絕**，並附上建議代號（例如 `APPL` → `AAPL`），不會再用模擬資料建立假商品。
 - **類型會自動修正**：每次更新行情都會依資料來源重新判斷；爬蟲每輪也會處理類型尚未確認的商品。
 - **資料來源暫時無法連線時沿用快取**：已快取的行情與 ETF 成分股不會被模擬資料覆蓋。
+- **行情更新**：打開個股頁時，超過 12 小時的行情會重新抓取。觀察清單與投資組合頁只讀資料庫，所以爬蟲每輪也會更新觀察清單與持倉中超過 12 小時的商品（每輪最多 15 檔，最久沒更新的優先）。
+- **台股分割還原**：台股收盤價單日變成 3 倍以上或三分之一以下（漲跌限制 10%，槓桿與海外 ETF 實測最大約 ±20%），視為資料來源沒還原的分割或反分割，之前的價格換算成同一基準（例：00632R 2024-12 反分割）。
 - **台股 ETF 名稱以交易所的交易簡稱為準**（例如 `0050` 顯示「元大台灣50」，而不是 Yahoo 的 `YUANTA SECURITIES INV TRUST CO`）。
   - 名稱來源優先順序：TWSE／TPEx 每日行情的交易簡稱 → TWSE `t187ap47_L` 簡稱 → MIS 名稱。
   - 會還原 HTML 跳脫字元（`S&amp;P` → `S&P`），並去掉「(原名：…)」與配息警語。法定全名另存一欄。
@@ -59,11 +63,13 @@
 - **新聞情緒**（[app/crawler/sentiment.py](backend/app/crawler/sentiment.py)）：以中、英、日文關鍵字規則計算，範圍 −1 到 1。
   - 長詞優先、不重複計分（「創新高」不會再算一次「新高」）；否定只作用在緊接的詞（「不看好」偏空、「未見衰退」偏多），「不如預期」「不斷上漲」不會被誤判。
   - 英文以字首邊界比對（gain 不會比對到 again）；「大幅」「sharply」等程度副詞加權。
-  - 人工標註的 29 則標題測試集（[tests/test_sentiment.py](backend/tests/test_sentiment.py)）方向全部正確，舊版為 23 則（79%）。測試集是依規則撰寫者自行標註，實際準確率會較低；仍是規則式方法，只適合當參考。
+  - 日文另有字典：否定在詞後面（「回復せず」「上昇しない」）；與中文字典不重複，同一個詞不會計分兩次。
+  - 人工標註的 38 則標題測試集（中英 29 則、日文 9 則，[tests/test_sentiment.py](backend/tests/test_sentiment.py)）方向全部正確；中英 29 則在舊版規則只對 23 則（79%）。測試集是依規則撰寫者自行標註，實際準確率會較低；仍是規則式方法，只適合當參考。
 - **新聞來源節流**：同一主機的請求至少間隔 3 秒。Google News 回應 429 時，依 `Retry-After`（沒有時從 10 分鐘起倍增、最長 2 小時）暫停，暫停期間不再送出請求。
   - 產業新聞每 2 小時更新；個股新聞每檔每 6 小時更新一次，每輪最多 10 檔，最久沒更新的優先。
+  - 個股新聞的搜尋詞：台股用證交所的中文簡稱（例如「台積電」，yfinance 的英文法定名稱搜中文新聞會混入不相關的結果）、東證個股用「代號 株価」、其他用商品名稱。
 - 每次爬蟲執行都會寫一筆 `crawl_runs` 紀錄（成功或失敗、筆數、錯誤訊息），方便觀察。
-- 爬蟲使用公開 RSS，不直接解析網頁 HTML，並帶有可識別的 User-Agent。新聞超過 30 天會自動清除。
+- 爬蟲使用公開 RSS，不直接解析網頁 HTML，並帶有可識別的 User-Agent。抓取或發布超過 30 天的新聞會自動清除（RSS 偶爾回傳幾個月前的文章，也不會存）。
 
 ### 技術分析（個股頁）
 
@@ -236,7 +242,7 @@ flowchart LR
   B -->|行情 / 分析師預期| Y
 ```
 
-主要資料表：`users`（含基準幣別）、`watchlist_items`、`assets`、`price_bars`、`holdings`、`audit_logs`、`news_articles`、`market_indicators`、`analyst_snapshots`、`etf_profiles`、`tw_etf_info`、`tw_etf_flows`（每日申贖）、`tw_securities`（台股簡稱、收盤價、產業別）、`tw_industry_index`、`etf_holding_snapshots`／`etf_holding_lines`（ETF 持股張數）、`tw_chips`（三大法人與融資融券）、`tw_dividend_events`（除權息預告）、`rating_calibration`（評分回測）、`data_quality_issues`、`crawl_runs`。
+主要資料表：`users`（含基準幣別）、`watchlist_items`、`assets`、`price_bars`、`holdings`、`audit_logs`、`news_articles`、`market_indicators`、`analyst_snapshots`、`etf_profiles`、`tw_etf_info`、`tw_etf_flows`（每日申贖）、`tw_securities`（台股簡稱、收盤價、產業別）、`tw_industry_index`、`etf_holding_snapshots`／`etf_holding_lines`（ETF 持股張數）、`tw_chips`（三大法人與融資融券）、`tw_dividend_events`（除權息預告）、`rating_calibration`（評分回測）、`data_quality_issues`、`crawl_runs`、`alerts`（Alertmanager 送來的告警）。
 
 ```mermaid
 flowchart LR
@@ -250,25 +256,32 @@ flowchart LR
 ```
 backend/
   app/
-    main.py          進入點、/api/health
-    security.py      bcrypt、JWT、get_current_user
+    main.py          進入點、/api/health、錯誤處理
+    security.py      bcrypt、JWT、get_current_user、登入鎖定
     audit.py         記錄所有 API 輸入的 ASGI 中介層
+    i18n.py          依 Accept-Language 翻譯後端文字（locales/en.json、ja.json）
+    errors.py        錯誤訊息（狀態碼說明、例外改寫、輸入驗證）
+    alerts.py        接收與轉發告警；metrics.py：Prometheus 指標
     models.py        SQLAlchemy 模型
-    routers/         auth / assets / analysis / portfolio / market / audit
-    services/        market_data（行情來源）、prices（DB 快取）、analytics（指標計算）、rating（綜合評價）、
-                     sector（產業門檻與產業趨勢）、holdings（ETF 持股張數分析）
+    routers/         auth / assets / analysis / portfolio / market / etf / tw / ops / audit
+    services/        market_data（行情來源）、prices（DB 快取）、classify（商品類型）、analytics（指標計算）、
+                     rating（綜合評價）、risk（多期間風險）、optimizer（效率前緣）、calibration（評分回測校準）、
+                     sector（產業門檻與產業趨勢）、holdings（ETF 持股張數分析）、chips（籌碼）、fx（匯率）
     crawler/         feeds（RSS）、sentiment（情緒分數）、market（市場概況、分析師預期）、jobs（爬蟲工作）、
-                     twse（台股 ETF 官方資料與申贖）、tw_market（台股簡稱、收盤價、產業別、類股指數）、
-                     holdings/（各投信持股張數）、validate（資料驗證）、http（請求間隔與 User-Agent）
-    tools/           rating_backtest（評分回測）
+                     etf（ETF 成分股）、twse（台股 ETF 官方資料與申贖）、tw_market（台股簡稱、收盤價、產業別、類股指數）、
+                     tw_chips（法人與資券）、tw_dividends（除權息）、holdings/（各投信持股張數）、
+                     validate（資料驗證）、http（請求間隔與 User-Agent）
+    tools/           rating_backtest（評分回測）、seed_demo（開發用示範資料）
     worker.py        爬蟲排程主程式
   migrations/        Alembic 遷移
-  tests/             pytest（認證、資料隔離、輸入紀錄、爬蟲、指標、API、持股張數、產業評分、資料驗證）；
+  tests/             pytest（認證、資料隔離、輸入紀錄、爬蟲、指標、API、持股張數、產業評分、資料驗證、多語）；
                      samples/ 為投信回應樣本；test_live_sources.py 連線到真實資料來源（需 RUN_LIVE=1）
 frontend/
   src/auth.tsx       登入狀態（AuthContext）
-  src/pages/         Login / Market / Watchlist / AssetDetail / Compare / Portfolio / Activity
-docker-compose.yml   db / backend / crawler / frontend
+  src/i18n.tsx       介面多語（src/locales/en.json、ja.json）；scripts/i18n-check.mjs 建置時檢查漏翻
+  src/pages/         Login / Market / Watchlist / AssetDetail（asset/ 各分頁）/ Compare / Etf / Portfolio /
+                     Allocation / Activity / System / Settings（登入後才載入，圖表套件不跟著登入頁下載）
+docker-compose.yml   caddy / frontend / backend / crawler / db / backup，監控在 monitoring profile
 .github/workflows/   ci.yml、cd.yml、live-sources.yml
 loadtest/            Locust 高壓測試
 ```
@@ -296,9 +309,21 @@ git clone https://github.com/mlb72938/Project.git ~/Project && cd ~/Project
 cd /opt/finanalyzer && make up
 ```
 
-- 正式環境在 `/opt/finanalyzer`；平常開發在 `~/Project`，用 `make backend-dev` 和 `make frontend-dev`。開發用的 DB 是獨立的 compose 專案，埠號 5433，不會和正式環境衝突。
+- 正式環境在 `/opt/finanalyzer`；平常開發在 `~/Project`，用 `make dev` 一鍵啟動（見下方「開發環境」）。
 - 瀏覽 `.env` 中的 `PUBLIC_URL`，例如 `https://192.168.56.10`。
 - Grafana 在 `PUBLIC_URL/grafana/`，帳號 `admin`，密碼在 `.env` 的 `GRAFANA_ADMIN_PASSWORD`。
+
+#### 開發環境
+
+```bash
+make dev        # 開發資料庫（5434）＋遷移＋示範資料＋後端（8001）＋前端（5174）
+                # 開啟 http://localhost:5174，帳號 demo，密碼 demo-pass-123
+make dev-down   # 停止（開發資料庫的資料保留）；make dev-reset 清空開發資料庫
+```
+
+- 開發資料庫是獨立的 compose 專案 `fin-analyzer-local`，帳密固定為開發用、不讀 `.env`；後端預設 demo 行情（`MARKET_DATA_PROVIDER=yfinance make dev` 改用真實行情）。
+- 前端在 node:20 容器裡執行（Vite 8 需要 Node 20）。也可以分開在前景執行：`make backend-dev`、`make frontend-dev`、`make crawler-dev`。
+- 開發機與正式環境是同一台 VM 時，**不要在 ~/Project 執行 `make up`、`make stop`、`make reset-db`**：compose 專案名稱和正式環境一樣，會動到正式容器與資料。
 
 ### 2. HTTPS
 
@@ -351,12 +376,12 @@ Caddy 使用官方映像加上 DuckDNS 模組（[caddy/Dockerfile](caddy/Dockerf
 - **指標來源**：
   - 後端 `/metrics`：每條路由的請求數、延遲分布、5xx，以及爬蟲距上次成功的時間、失敗次數、使用者數、DB 狀態。
   - Caddy、主機（CPU、記憶體、磁碟）、PostgreSQL。
-- **Grafana**：自動載入「FinAnalyzer 服務監控」儀表板，共 27 個面板（含資料驗證問題、距上次備份、備份大小與份數）。
+- **Grafana**：自動載入「FinAnalyzer 服務監控」儀表板，4 組共 23 個圖表（含資料驗證問題、距上次備份、備份大小與份數）。
 - **13 條告警規則**（[deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml)）：
   - 可用性：後端停止、其他監控目標斷線、資料庫斷線
   - API：5xx 比例 > 5%、p95 延遲 > 2 秒
   - 爬蟲：超過 3 小時沒有成功、24 小時內失敗 ≥ 6 次、資料驗證失敗（`finapp_data_quality_issues_24h`）
-  - 台股的每日工作（證券、ETF 官方資料、類股指數、持股張數）在收盤後 17:30 與 20:30 各更新一次，不適用「3 小時沒有成功」告警。
+  - 台股的每日工作（證券、ETF 官方資料、類股指數、籌碼、除權息、持股張數）在收盤後 17:30 與 20:30 各更新一次，和每週的評分回測一樣不適用「3 小時沒有成功」告警。
   - 主機：CPU > 90%、記憶體 < 10%、磁碟 < 10%
   - 備份：超過 26 小時沒有成功備份（`BackupStale`）、找不到備份指標（`BackupMissing`）
 - **設定檔更新**：Prometheus、Alertmanager、Caddy 的設定以目錄掛載，`scripts/deploy.sh` 部署成功後重新載入，並檢查 Prometheus 載入的告警規則數與 `alerts.yml` 一致。
@@ -395,6 +420,7 @@ Caddy 使用官方映像加上 DuckDNS 模組（[caddy/Dockerfile](caddy/Dockerf
 
 ```bash
 make help          # 列出所有指令
+make dev           # 一鍵啟動開發環境（示範資料）；make dev-down 停止
 make status        # 服務狀態與部署版本
 make logs          # 所有服務日誌（make crawler-logs 只看爬蟲）
 make deploy TAG=1.2.0
@@ -432,7 +458,7 @@ cd backend && uv run python -m app.tools.rating_backtest --weeks 104
 - **限制**：基本面與估值沒有歷史快照，產業門檻本身無法回測。
 - **調整前請先累積樣本**：樣本少時結果只供參考，調整權重或門檻前應累積更多商品與期間。
 
-> **從舊版本升級**：如果 VM 上已有舊版資料庫，新版容器啟動時會自動執行遷移 0002，新增資料表和欄位，資料保留。
+> **從舊版本升級**：後端容器啟動時會自動套用尚未執行的 Alembic 遷移（目前到 0010），新增資料表和欄位，資料保留。
 
 ## API 一覽
 
@@ -442,7 +468,8 @@ cd backend && uv run python -m app.tools.rating_backtest --weeks 104
 |---|---|---|
 | GET | `/api/health` | 健康檢查 |
 | POST | `/api/auth/register` | 註冊，回傳 token |
-| POST | `/api/auth/login` | 登入，回傳 token |
+| POST | `/api/auth/login` | 登入，回傳 token（連續輸錯 5 次鎖定 15 分鐘，回 429） |
+| POST | `/api/auth/password` | 變更密碼（body：`current_password`、`new_password`），回傳新 token；舊 token 失效 |
 | GET | `/api/auth/me` | 目前登入的使用者 |
 | GET | `/api/audit/me?method=POST` | 我的活動紀錄 |
 | GET / POST | `/api/assets` | 我的觀察清單、加入商品（body：`{"symbol":"0050"}`，`asset_type` 選填；查無代號回 404 並附建議代號） |

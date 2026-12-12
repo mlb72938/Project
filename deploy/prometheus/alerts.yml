@@ -55,7 +55,7 @@ groups:
         for: 10m
         labels: { severity: warning }
         annotations:
-          summary: "爬蟲 {{ $labels.job }} 超過 3 小時沒有成功"
+          summary: "爬蟲 {{ $labels.crawl_job }} 超過 3 小時沒有成功"
           description: "距上次成功 {{ $value | humanizeDuration }}。檢查 make crawler-logs 與網路連線。"
 
       - alert: CrawlerFailing
@@ -63,7 +63,7 @@ groups:
         for: 5m
         labels: { severity: warning }
         annotations:
-          summary: "爬蟲 {{ $labels.job }} 近 24 小時失敗 {{ $value }} 次"
+          summary: "爬蟲 {{ $labels.crawl_job }} 近 24 小時失敗 {{ $value }} 次"
           description: "來源網站可能變更格式或封鎖請求。"
 
       - alert: DataQualityErrors

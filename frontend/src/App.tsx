@@ -1,23 +1,25 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth";
 import Icon from "./components/Icon";
 import { TopProgress } from "./components/motion";
 import UpdateBanner from "./components/UpdateBanner";
-import Activity from "./pages/Activity";
-import Allocation from "./pages/Allocation";
-import AssetDetail from "./pages/AssetDetail";
-import Compare from "./pages/Compare";
-import Etf from "./pages/Etf";
 import Login from "./pages/Login";
-import Market from "./pages/Market";
-import Portfolio from "./pages/Portfolio";
-import Settings from "./pages/Settings";
-import System from "./pages/System";
-import Watchlist from "./pages/Watchlist";
 import { useTheme } from "./theme";
 import { APP_VERSION } from "./version";
 import { t, tk } from "./i18n";
+
+// 頁面需要時才載入：圖表套件（約 520 KB）不會跟著登入頁一起下載
+const Activity = lazy(() => import("./pages/Activity"));
+const Allocation = lazy(() => import("./pages/Allocation"));
+const AssetDetail = lazy(() => import("./pages/AssetDetail"));
+const Compare = lazy(() => import("./pages/Compare"));
+const Etf = lazy(() => import("./pages/Etf"));
+const Market = lazy(() => import("./pages/Market"));
+const Portfolio = lazy(() => import("./pages/Portfolio"));
+const Settings = lazy(() => import("./pages/Settings"));
+const System = lazy(() => import("./pages/System"));
+const Watchlist = lazy(() => import("./pages/Watchlist"));
 
 const NAV: Array<{ label: string; items: Array<[string, string, string, boolean?]> }> = [
   { label: tk("市場"), items: [["/market", tk("市場概況"), "market"], ["/", tk("觀察清單"), "star", true], ["/compare", tk("比較分析"), "compare"], ["/etf", tk("ETF 比較"), "layers"]] },
@@ -88,6 +90,7 @@ export default function App() {
 
         {/* key 隨路徑改變 → 每次換頁重新播放進場動畫 */}
         <main className="content page-transition" key={location.pathname}>
+          <Suspense fallback={<div className="page-loading" role="status" aria-label={t("載入中")}><div className="spinner" /></div>}>
           <Routes location={location}>
             <Route path="/" element={<Watchlist />} />
             <Route path="/market" element={<Market />} />
@@ -101,6 +104,7 @@ export default function App() {
             <Route path="/settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </main>
         <footer className="footer">
           <span>FinAnalyzer v{APP_VERSION}</span>

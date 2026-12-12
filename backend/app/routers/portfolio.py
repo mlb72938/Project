@@ -74,6 +74,9 @@ def summary(user: User = Depends(get_current_user), db: Session = Depends(get_db
         .order_by(Holding.id)
     ).all()
     conv = fx.Converter(db, user.base_currency)
+    # 先更新過期的行情，市值才不會是上次的價格（之後算波動時也會用到同一份資料）
+    for asset in {h.asset_id: h.asset for h in holdings}.values():
+        prices.ensure_fresh(db, asset)
     lasts = {h.id: prices.last_change(db, h.asset)[0] for h in holdings}
     rates = {h.id: conv.rate(h.asset.currency) for h in holdings}
     # 以基準幣別加總；查不到匯率的持倉不計入（畫面上列出缺少的幣別）
@@ -180,7 +183,8 @@ def optimize(
     )
     if len(symbols) < 2:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY, tr("請選擇至少 2 檔商品，或先建立 2 檔以上的持倉")
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            tr("請選擇至少 2 檔商品，或先建立 2 檔以上的持倉"),
         )
     closes = {}
     for sym in symbols:
@@ -188,7 +192,7 @@ def optimize(
         close = conv.convert_close(prices.load_close(db, asset, payload.period), asset.currency)
         if close is None:
             raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
                 tr(
                     "{symbol} 的幣別 {currency} 無法換算成 {base}",
                     symbol=asset.symbol,
@@ -205,7 +209,7 @@ def optimize(
     try:
         result = optimizer.optimize(closes, current, rf, payload.max_weight)
     except optimizer.OptimizationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, tr(str(exc))) from exc
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, tr(str(exc))) from exc
     return OptimizeOut(
         **result,
         period=payload.period,

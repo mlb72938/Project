@@ -24,6 +24,29 @@ logger = logging.getLogger(__name__)
 
 FETCH_PERIOD = "5y"
 STALE_AFTER = timedelta(hours=12)
+# 台股單日漲跌限制 10%（槓桿、海外 ETF 沒有限制，實測最大約 ±20%）；
+# 收盤價一天內變成 3 倍以上或三分之一以下，只可能是資料來源沒還原的分割或反分割
+SPLIT_JUMP = 3.0
+
+
+def adjust_unrecorded_splits(symbol: str, frame: pd.DataFrame) -> pd.DataFrame:
+    """台股：資料來源沒記錄的分割／反分割（例：00632R 2024-12 反分割），
+
+    把之前的價格換算成同一基準，報酬與波動才不會在那一天跳一大段。
+    """
+    if not classify.tw_code(symbol) or len(frame) < 2:
+        return frame
+    ratio = frame["close"] / frame["close"].shift(1)
+    jumps = ratio[(ratio >= SPLIT_JUMP) | (ratio <= 1 / SPLIT_JUMP)]
+    if jumps.empty:
+        return frame
+    out = frame.copy()
+    for day, r in jumps.items():
+        before = out.index < day
+        out.loc[before, ["open", "high", "low", "close"]] *= r
+        out.loc[before, "volume"] = (out.loc[before, "volume"] / r).round()
+        logger.info("%s 在 %s 價格變為 %.2f 倍，視為分割並還原之前的價格", symbol, day, r)
+    return out
 
 
 def normalize_symbol(symbol: str) -> str:
@@ -96,11 +119,15 @@ def _apply_result(asset: Asset, result: FetchResult, hint: str | None = None) ->
     c = classify.classify(asset.symbol, result.instrument_type, hint)
     # 已有自動判斷結果時，不被「判斷不出來」的結果蓋掉（例如資料來源暫時沒回傳類型）
     if c.source == "auto" or asset.type_source != "auto":
-        asset.asset_type, asset.asset_subtype, asset.type_source = c.asset_type, c.subtype, c.source
+        # 代號判斷不出子類型時（例如 0050），保留證交所「基金類型」補上的子類型
+        keep = asset.asset_subtype if asset.asset_type == c.asset_type else ""
+        asset.asset_type, asset.type_source = c.asset_type, c.source
+        asset.asset_subtype = c.subtype or keep
     asset.updated_at = datetime.now(UTC)
 
 
 def _replace_bars(db: Session, asset: Asset, result: FetchResult) -> None:
+    frame = adjust_unrecorded_splits(asset.symbol, result.frame)
     db.execute(delete(PriceBar).where(PriceBar.asset_id == asset.id))
     db.add_all(
         PriceBar(
@@ -112,7 +139,7 @@ def _replace_bars(db: Session, asset: Asset, result: FetchResult) -> None:
             close=float(r.close),
             volume=int(r.volume),
         )
-        for d, r in result.frame.iterrows()
+        for d, r in frame.iterrows()
     )
 
 
@@ -134,8 +161,8 @@ def _is_stale(asset: Asset) -> bool:
     return datetime.now(UTC) - updated > STALE_AFTER
 
 
-def load_prices(db: Session, asset: Asset, period: str | None = "1y") -> pd.DataFrame:
-    """period=None 時回傳全部快取資料（技術指標需要較長的暖機區間）。"""
+def ensure_fresh(db: Session, asset: Asset) -> None:
+    """行情超過 STALE_AFTER 就重新抓取；失敗時沿用快取（完全沒有資料才拋出例外）"""
     if _is_stale(asset):
         try:
             refresh_prices(db, asset)
@@ -144,6 +171,11 @@ def load_prices(db: Session, asset: Asset, period: str | None = "1y") -> pd.Data
             if not db.scalar(select(PriceBar.id).where(PriceBar.asset_id == asset.id).limit(1)):
                 raise
             logger.warning("%s 行情更新失敗，沿用快取資料：%s", asset.symbol, exc)
+
+
+def load_prices(db: Session, asset: Asset, period: str | None = "1y") -> pd.DataFrame:
+    """period=None 時回傳全部快取資料（技術指標需要較長的暖機區間）。"""
+    ensure_fresh(db, asset)
     rows = db.execute(
         select(
             PriceBar.date,

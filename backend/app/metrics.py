@@ -28,7 +28,7 @@ IN_PROGRESS = Gauge("finapp_http_requests_in_progress", "處理中的請求數")
 BUILD_INFO = Gauge("finapp_build_info", "版本資訊", ["version", "git_sha"])
 
 # 每 30 分鐘執行的爬蟲工作（適用 CrawlerStale 告警）與收盤後才更新的台股工作
-FREQUENT_JOBS = ("market_overview", "market_news", "industry_news")
+FREQUENT_JOBS = ("market_overview", "watched_prices", "market_news", "industry_news")
 DAILY_JOBS = (
     "tw_securities",
     "tw_etf_info",
@@ -84,10 +84,13 @@ class BusinessCollector(Collector):
 
         now = datetime.now(UTC)
         age = GaugeMetricFamily(
-            "finapp_crawl_last_success_age_seconds", "各爬蟲工作距上次成功的秒數", labels=["job"]
+            "finapp_crawl_last_success_age_seconds",
+            "各爬蟲工作距上次成功的秒數",
+            # 不用 job：Prometheus 會把它改名成 exported_job，告警與圖例會顯示抓取工作名稱 backend
+            labels=["crawl_job"],
         )
         failed = GaugeMetricFamily(
-            "finapp_crawl_failures_24h", "近 24 小時各爬蟲工作失敗次數", labels=["job"]
+            "finapp_crawl_failures_24h", "近 24 小時各爬蟲工作失敗次數", labels=["crawl_job"]
         )
         users = GaugeMetricFamily("finapp_users_total", "註冊使用者數")
         news = GaugeMetricFamily("finapp_news_articles_total", "新聞筆數")

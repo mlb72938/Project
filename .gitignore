@@ -28,3 +28,6 @@ caddy-root.crt
 
 # 高壓測試報告
 loadtest/reports/
+
+# make dev 的後端 PID 與日誌
+.dev/

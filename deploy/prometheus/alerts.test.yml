@@ -38,15 +38,15 @@ tests:
 
   - interval: 1m
     input_series:
-      - series: 'finapp_crawl_last_success_age_seconds{job="market_news"}'
+      - series: 'finapp_crawl_last_success_age_seconds{crawl_job="market_news"}'
         values: "11000+60x20"
-      - series: 'finapp_crawl_last_success_age_seconds{job="market_overview"}'
+      - series: 'finapp_crawl_last_success_age_seconds{crawl_job="market_overview"}'
         values: "600x20"
     alert_rule_test:
       - eval_time: 15m
         alertname: CrawlerStale
         exp_alerts:
-          - exp_labels: { severity: warning, job: market_news }
+          - exp_labels: { severity: warning, crawl_job: market_news }
             exp_annotations:
               summary: "爬蟲 market_news 超過 3 小時沒有成功"
               description: "距上次成功 3h 18m 20s。檢查 make crawler-logs 與網路連線。"

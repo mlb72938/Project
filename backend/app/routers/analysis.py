@@ -35,7 +35,7 @@ def analyze(
     # 以完整歷史計算指標（避免長天期均線前段空白），再截取所需區間
     full = prices.load_prices(db, asset, None)
     if len(full) < 2:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, tr("資料不足，無法分析"))
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, tr("資料不足，無法分析"))
     ind = analytics.indicators(full).tail(PERIOD_DAYS[period])
     close = ind["close"]
     bench_close = None
@@ -92,7 +92,7 @@ def risk_by_horizon(
     asset = get_asset_or_404(db, symbol)
     close = prices.load_prices(db, asset, None)["close"]
     if len(close) < 30:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, tr("資料不足，無法計算風險"))
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, tr("資料不足，無法計算風險"))
     bench_sym, bench = _benchmark_close(db, asset.symbol, benchmark)
     rf = get_settings().risk_free_rate
     table = risk.horizon_table(close, bench, rf)
@@ -117,7 +117,7 @@ def overall_rating(
     full = prices.load_prices(db, asset, None)
     if len(full) < 60:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY, tr("資料不足（至少需 60 個交易日）")
+            status.HTTP_422_UNPROCESSABLE_CONTENT, tr("資料不足（至少需 60 個交易日）")
         )
     ind = analytics.indicators(full)
 
