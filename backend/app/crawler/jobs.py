@@ -22,7 +22,16 @@ from app.crawler import (
 )
 from app.errors import describe
 from app.i18n import DEFAULT, tk, use_lang
-from app.models import Asset, CrawlRun, EtfProfile, Holding, NewsArticle, TwSecurity, WatchlistItem
+from app.models import (
+    Asset,
+    CrawlRun,
+    EtfProfile,
+    Holding,
+    NewsArticle,
+    PriceBar,
+    TwSecurity,
+    WatchlistItem,
+)
 from app.services import prices
 
 logger = logging.getLogger(__name__)
@@ -168,23 +177,42 @@ def symbol_news_due(db: Session, assets: list[Asset], now: datetime | None = Non
 
 
 PRICE_REFRESH_PER_ROUND = 15
+# 官方已公布較新的收盤價、但我們還沒有那一天時，不等 STALE_AFTER 就更新；
+# 來源可能還沒有資料，所以同一檔至少間隔這麼久才再試
+MISSING_DAY_RETRY = timedelta(hours=2)
 
 
 def refresh_watched_prices(db: Session, limit: int = PRICE_REFRESH_PER_ROUND) -> CrawlRun:
     """觀察清單與持倉的商品：行情超過 prices.STALE_AFTER 就更新，最久沒更新的優先。
 
     觀察清單與投資組合頁只讀資料庫（逐檔連線太慢），沒有人打開個股頁的商品就靠這裡更新。
+    台股另外比對官方收盤日期：少了最新一天的也更新。
     """
 
     def work() -> int:
-        stale = datetime.now(UTC) - prices.STALE_AFTER
+        now = datetime.now(UTC)
+        stale = now - prices.STALE_AFTER
+        last_bar = (
+            select(func.max(PriceBar.date)).where(PriceBar.asset_id == Asset.id).scalar_subquery()
+        )
+        missing_day = (
+            select(TwSecurity.code)
+            .where(
+                Asset.symbol.in_([TwSecurity.code + ".TW", TwSecurity.code + ".TWO"]),
+                TwSecurity.close.is_not(None),
+                TwSecurity.quote_date > last_bar,
+            )
+            .exists()
+        )
         held = select(Holding.asset_id)
         watched = select(WatchlistItem.asset_id)
         pending = db.scalars(
             select(Asset)
             .where(
                 Asset.id.in_(watched) | Asset.id.in_(held),
-                Asset.updated_at.is_(None) | (Asset.updated_at < stale),
+                Asset.updated_at.is_(None)
+                | (Asset.updated_at < stale)
+                | ((Asset.updated_at < now - MISSING_DAY_RETRY) & missing_day),
             )
             .order_by(Asset.updated_at.asc().nulls_first())
             .limit(limit)

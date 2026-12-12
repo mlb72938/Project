@@ -12,7 +12,6 @@ from prometheus_client.registry import Collector
 from sqlalchemy import func, select
 from starlette.requests import Request
 from starlette.responses import Response
-from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import get_settings
@@ -40,13 +39,13 @@ DAILY_JOBS = (
 )
 
 
-def _route_template(app, scope: Scope) -> str:
-    """用路由樣板（/api/assets/{symbol}）當標籤，避免每個代號都產生一條時間序列。"""
-    for route in app.router.routes:
-        match, _ = route.matches(scope)
-        if match == Match.FULL:
-            return getattr(route, "path", scope["path"])
-    return "unmatched"
+def _route_template(scope: Scope) -> str:
+    """用路由樣板（/api/assets/{symbol}）當標籤，避免每個代號都產生一條時間序列。
+
+    路由比對後框架會把符合的路由放進 scope["route"]。不要自己走訪 app.router.routes：新版 FastAPI
+    的 include_router 會多包一層，取不到樣板。沒有符合的路由時不能用原始路徑，否則數量沒有上限。
+    """
+    return getattr(scope.get("route"), "path", "unmatched")
 
 
 class MetricsMiddleware:
@@ -70,7 +69,7 @@ class MetricsMiddleware:
             await self.app(scope, receive, snd)
         finally:
             IN_PROGRESS.dec()
-            route = _route_template(scope["app"], scope) if "app" in scope else scope["path"]
+            route = _route_template(scope)
             REQUESTS.labels(scope["method"], route, str(status["code"])).inc()
             LATENCY.labels(scope["method"], route).observe(time.perf_counter() - start)
 

@@ -41,7 +41,7 @@
 - **查無代號直接拒絕**，並附上建議代號（例如 `APPL` → `AAPL`），不會再用模擬資料建立假商品。
 - **類型會自動修正**：每次更新行情都會依資料來源重新判斷；爬蟲每輪也會處理類型尚未確認的商品。
 - **資料來源暫時無法連線時沿用快取**：已快取的行情與 ETF 成分股不會被模擬資料覆蓋。
-- **行情更新**：打開個股頁時，超過 12 小時的行情會重新抓取。觀察清單與投資組合頁只讀資料庫，所以爬蟲每輪也會更新觀察清單與持倉中超過 12 小時的商品（每輪最多 15 檔，最久沒更新的優先）。
+- **行情更新**：打開個股頁時，超過 12 小時的行情會重新抓取。觀察清單與投資組合頁只讀資料庫，所以爬蟲每輪也會更新觀察清單與持倉中超過 12 小時的商品（每輪最多 15 檔，最久沒更新的優先）。來源缺少台股最新一天的收盤價時，用證交所、櫃買中心的官方收盤價補上。
 - **台股分割還原**：台股收盤價單日變成 3 倍以上或三分之一以下（漲跌限制 10%，槓桿與海外 ETF 實測最大約 ±20%），視為資料來源沒還原的分割或反分割，之前的價格換算成同一基準（例：00632R 2024-12 反分割）。
 - **台股 ETF 名稱以交易所的交易簡稱為準**（例如 `0050` 顯示「元大台灣50」，而不是 Yahoo 的 `YUANTA SECURITIES INV TRUST CO`）。
   - 名稱來源優先順序：TWSE／TPEx 每日行情的交易簡稱 → TWSE `t187ap47_L` 簡稱 → MIS 名稱。
@@ -322,7 +322,7 @@ make dev-down   # 停止（開發資料庫的資料保留）；make dev-reset �
 ```
 
 - 開發資料庫是獨立的 compose 專案 `fin-analyzer-local`，帳密固定為開發用、不讀 `.env`；後端預設 demo 行情（`MARKET_DATA_PROVIDER=yfinance make dev` 改用真實行情）。
-- 前端在 node:20 容器裡執行（Vite 8 需要 Node 20）。也可以分開在前景執行：`make backend-dev`、`make frontend-dev`、`make crawler-dev`。
+- 前端在容器裡執行，Node 版本與正式映像相同（取自 `frontend/Dockerfile`）。也可以分開在前景執行：`make backend-dev`、`make frontend-dev`、`make crawler-dev`。
 - 開發機與正式環境是同一台 VM 時，**不要在 ~/Project 執行 `make up`、`make stop`、`make reset-db`**：compose 專案名稱和正式環境一樣，會動到正式容器與資料。
 
 ### 2. HTTPS
@@ -369,6 +369,7 @@ Caddy 使用官方映像加上 DuckDNS 模組（[caddy/Dockerfile](caddy/Dockerf
    - 部署流程：拉新映像 → 啟動並等健康檢查 → 經 HTTPS 做冒煙測試。
    - **任何一步失敗都會自動回滾到上一個版本**。
    - 部署紀錄在 GitHub 的 Environments → production。
+   - 換新容器前，舊容器的日誌會存到 `/opt/finanalyzer/.deploy/logs/`（最近 10 份，用 `zcat` 查看）。
 5. 手動回滾：Actions → CD → Run workflow，填入要部署的映像標籤（例如 `1.1.0`）；或在 VM 執行 `make rollback`。
 
 ### 4. 監控與告警

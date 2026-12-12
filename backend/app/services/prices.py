@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.crawler import twse
-from app.models import Asset, PriceBar
+from app.models import Asset, PriceBar, TwSecurity
 from app.services import classify
 from app.services.market_data import (
     PERIOD_DAYS,
@@ -47,6 +47,45 @@ def adjust_unrecorded_splits(symbol: str, frame: pd.DataFrame) -> pd.DataFrame:
         out.loc[before, "volume"] = (out.loc[before, "volume"] / r).round()
         logger.info("%s 在 %s 價格變為 %.2f 倍，視為分割並還原之前的價格", symbol, day, r)
     return out
+
+
+def fill_missing_close(db: Session, asset: Asset, result: FetchResult) -> pd.DataFrame:
+    """補上來源缺收盤價的日期，否則那一天會整個消失（例：2026-12-11 的 0050 等 10 檔 ETF）。
+
+    台股用證交所、櫃買中心的官方收盤價；官方資料只有最新一天，之後更新時沿用當時補上的值。
+    兩者都沒有就維持缺漏，不用推估值填補。
+    """
+    frame, gaps = result.frame, result.unclosed
+    if gaps is None or gaps.empty:
+        return frame
+    code = classify.tw_code(asset.symbol)
+    official = db.get(TwSecurity, code) if code else None
+    stored = {
+        b.date: b
+        for b in db.scalars(
+            select(PriceBar).where(PriceBar.asset_id == asset.id, PriceBar.date.in_(gaps.index))
+        )
+    }
+    filled = {}
+    for day, r in gaps.iterrows():
+        if official is not None and official.close and official.quote_date == day:
+            close = official.close
+        elif (old := stored.get(day)) and old.open:
+            # 之後若有除權息，開盤價會重新還原；收盤價按同一比例換算
+            close = old.close * r.open / old.open
+        else:
+            continue
+        filled[day] = {
+            "open": r.open,
+            "high": max(r.high, close),
+            "low": min(r.low, close),
+            "close": close,
+            "volume": r.volume,
+        }
+    if not filled:
+        return frame
+    logger.info("%s 來源缺收盤價，已補上：%s", asset.symbol, ", ".join(map(str, filled)))
+    return pd.concat([frame, pd.DataFrame.from_dict(filled, orient="index")]).sort_index()
 
 
 def normalize_symbol(symbol: str) -> str:
@@ -127,7 +166,7 @@ def _apply_result(asset: Asset, result: FetchResult, hint: str | None = None) ->
 
 
 def _replace_bars(db: Session, asset: Asset, result: FetchResult) -> None:
-    frame = adjust_unrecorded_splits(asset.symbol, result.frame)
+    frame = adjust_unrecorded_splits(asset.symbol, fill_missing_close(db, asset, result))
     db.execute(delete(PriceBar).where(PriceBar.asset_id == asset.id))
     db.add_all(
         PriceBar(
@@ -144,21 +183,34 @@ def _replace_bars(db: Session, asset: Asset, result: FetchResult) -> None:
 
 
 def refresh_prices(db: Session, asset: Asset) -> int:
-    """重新抓取行情並更新類型。失敗時拋出例外，已快取的資料不會被動到。"""
+    """重新抓取行情並更新類型。失敗時拋出例外，已快取的資料不會被動到。
+
+    個股頁會同時送出好幾個請求，爬蟲也可能正在更新同一檔。兩邊都「刪除舊行情再寫入」會撞到
+    uq_price_asset_date（500 錯誤），所以寫入前先鎖住商品這一列；抓取期間不鎖，避免互相等待連線。
+    """
+    started = datetime.now(UTC)
     result = fetch_history(asset.symbol, FETCH_PERIOD)
+    # key_share：只擋其他更新，不擋加入觀察清單、持倉等參照這一列的寫入
+    db.refresh(asset, with_for_update={"key_share": True})
+    if (updated := _updated_at(asset)) and updated > started:
+        db.commit()  # 等待期間別的請求已經寫入更新的行情
+        return len(result.frame)
     _replace_bars(db, asset, result)
     _apply_result(asset, result)
     db.commit()
     return len(result.frame)
 
 
-def _is_stale(asset: Asset) -> bool:
-    if asset.updated_at is None:
-        return True
+def _updated_at(asset: Asset) -> datetime | None:
     updated = asset.updated_at
-    if updated.tzinfo is None:
+    if updated is not None and updated.tzinfo is None:  # SQLite 不存時區
         updated = updated.replace(tzinfo=UTC)
-    return datetime.now(UTC) - updated > STALE_AFTER
+    return updated
+
+
+def _is_stale(asset: Asset) -> bool:
+    updated = _updated_at(asset)
+    return updated is None or datetime.now(UTC) - updated > STALE_AFTER
 
 
 def ensure_fresh(db: Session, asset: Asset) -> None:

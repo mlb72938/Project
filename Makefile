@@ -9,9 +9,9 @@ DEV_DB_URL   := postgresql+psycopg://finapp:finapp-dev@127.0.0.1:5434/finapp
 DEV_ENV      := DATABASE_URL=$(DEV_DB_URL) MARKET_DATA_PROVIDER=$${MARKET_DATA_PROVIDER:-demo} \
                 SECRET_KEY=dev-only-secret-key-not-for-production-0123456789
 DEV_DIR      := .dev
-# 本機 Node 18 跑不了 Vite 8：前端一律在 node:20 容器裡執行
+# 本機 Node 18 跑不了 Vite 8：前端一律在容器裡執行，映像與 frontend/Dockerfile 的建置階段相同
 NODE_VOLUMES := -v $(CURDIR)/frontend:/app -v fin-dev-node-modules:/app/node_modules -w /app
-NODE_IMAGE   := node:20-alpine
+NODE_IMAGE   := $(shell sed -n 's/^FROM \(node:[^ ]*\).*/\1/p' frontend/Dockerfile)
 NODE_DEPS    := [ -x node_modules/.bin/vite ] || npm ci --no-audit --no-fund
 VERSION      := $(shell cat version.txt 2>/dev/null || echo dev)
 GIT_SHA      := $(shell git rev-parse --short HEAD 2>/dev/null || echo local)
