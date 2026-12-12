@@ -1,8 +1,9 @@
 name: CD
 
 # 三種觸發方式：
-#  1. main 分支 CI 成功（workflow_run）→ 映像標籤 sha-<短 SHA>、main，版本顯示為 <version.txt>+<短 SHA>
-#  2. release.yml 發佈正式版（workflow_call）→ 映像標籤 <版本>、latest、sha-<短 SHA>
+#  1. main 分支 CI 成功（workflow_run）→ 映像標籤 sha-<短 SHA>、main，版本顯示為 <version.txt>+<短 SHA>，然後部署
+#  2. release.yml 發佈正式版（workflow_call）→ 只建置映像 <版本>、latest、sha-<短 SHA>，不部署。
+#     這時 main 的 CI 還沒跑完；同一個 commit 等 CI 通過後由 1 部署，所以每次發版只部署一次
 #  3. 手動 Run workflow（workflow_dispatch）→ 只部署指定的既有映像（用於回滾）
 # 部署 job 需要 VM 上的 self-hosted runner（標籤 finanalyzer）與 repo 變數 ENABLE_VM_DEPLOY=true。
 on:
@@ -44,6 +45,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       image_tag: ${{ steps.v.outputs.image_tag }}
       release: ${{ steps.v.outputs.release }}
+      release_commit: ${{ steps.v.outputs.release_commit }}
       build: ${{ steps.v.outputs.build }}
     steps:
       - uses: actions/checkout@v7
@@ -73,6 +75,12 @@ jobs:
               { echo "release=false"; echo "version=$(cat version.txt)+${SHORT}"; echo "image_tag=sha-${SHORT}"; } >> "$GITHUB_OUTPUT"
             fi
             echo "build=true" >> "$GITHUB_OUTPUT"
+            # 只有合併 release PR 會改 version.txt：DEPLOY_MODE=release 用它判斷這個 commit 是不是正式版
+            if git diff --quiet HEAD^ HEAD -- version.txt; then
+              echo "release_commit=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "release_commit=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
           { echo "ref=$FULL"; echo "short=$(git rev-parse --short=7 "$FULL")"; } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
@@ -120,12 +128,14 @@ jobs:
 
   deploy:
     needs: [meta, publish]
-    # DEPLOY_MODE=release 時只部署正式版；預設每次 main 成功都部署（持續部署）
+    # release.yml 呼叫時（release=true）不部署，等 main 的 CI 通過後由 workflow_run 部署。
+    # DEPLOY_MODE=release 時只部署正式版的 commit；預設每次 main 成功都部署（持續部署）
     if: >-
       !cancelled() && needs.meta.result == 'success' &&
       (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
       vars.ENABLE_VM_DEPLOY == 'true' &&
-      (needs.meta.outputs.release == 'true' || needs.meta.outputs.build == 'false' || vars.DEPLOY_MODE != 'release')
+      needs.meta.outputs.release != 'true' &&
+      (needs.meta.outputs.build == 'false' || needs.meta.outputs.release_commit == 'true' || vars.DEPLOY_MODE != 'release')
     runs-on: [self-hosted, finanalyzer]
     environment:
       name: production
@@ -147,6 +157,7 @@ jobs:
       - name: Deploy ${{ needs.meta.outputs.image_tag }}
         env:
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/finanalyzer' }}
+          DEPLOY_MODE: ${{ vars.DEPLOY_MODE }}
           EVENT: ${{ github.event_name }}
           REF: ${{ needs.meta.outputs.ref }}
           TAG: ${{ needs.meta.outputs.image_tag }}
@@ -155,9 +166,10 @@ jobs:
           # 部署目錄只用來放 compose 與設定檔；.env 與 .deploy/ 不在版本控制中，不受影響
           git -C "$DEPLOY_DIR" fetch --tags --prune origin
           # 排隊中的舊 run（例如 runner 離線期間累積的）不部署：只部署 main 的最新 commit，
-          # 避免把舊映像部署到已經跑過新 migration 的資料庫上。正式版與手動部署不受此限制。
+          # 避免把舊映像部署到已經跑過新 migration 的資料庫上。手動部署不受此限制；
+          # DEPLOY_MODE=release 也不受限制：main 上較新的一般 commit 不會部署，略過就沒有人部署這個正式版。
           HEAD_SHA="$(git -C "$DEPLOY_DIR" rev-parse origin/main)"
-          if [ "$EVENT" = workflow_run ] && [ "$HEAD_SHA" != "$REF" ]; then
+          if [ "$EVENT" = workflow_run ] && [ "$DEPLOY_MODE" != release ] && [ "$HEAD_SHA" != "$REF" ]; then
             echo "::notice::略過 ${REF:0:7}：main 已前進到 ${HEAD_SHA:0:7}，由較新的 run 部署"
             exit 0
           fi
