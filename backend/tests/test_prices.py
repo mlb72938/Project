@@ -10,9 +10,9 @@ import pytest
 from sqlalchemy import select, update
 
 from app.config import get_settings
-from app.crawler import jobs
+from app.crawler import jobs, tw_market
 from app.database import SessionLocal, engine
-from app.models import Asset, PriceBar, TwSecurity
+from app.models import Asset, PriceBar, TwIndustryIndex, TwSecurity
 from app.services import market_data, prices
 
 DAYS = pd.to_datetime(["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"])
@@ -137,6 +137,29 @@ def test_missing_close_without_official_price_stays_missing(client, yahoo):
         _official(db, day=date(2026, 12, 10))  # 官方還沒公布 12-11
         prices.ensure_asset(db, "0050.TW")
         assert max(_bars(db)) == date(2026, 12, 10)
+
+
+def test_fake_bar_on_a_closed_day_is_dropped(client, yahoo):
+    """休市日的假行情（成交量 0、價格不動）去掉；停牌等真正交易日的同類行情要保留"""
+    raw = _raw(last_close=86.15)
+    for day in DAYS[1:3]:  # 12-09 停牌，12-10 休市
+        raw.loc[day, ["Open", "High", "Low", "Close", "Adj Close"]] = 91.3
+        raw.loc[day, "Volume"] = 0
+    yahoo["raw"] = raw
+    halted, closed, traded = date(2026, 12, 9), date(2026, 12, 10), date(2026, 12, 11)
+    with SessionLocal() as db:
+        asset = prices.ensure_asset(db, "0050.TW")
+        assert closed in _bars(db)  # 還沒有休市標記：先照來源寫入
+
+        db.add(TwIndustryIndex(name=tw_market.CLOSED, date=closed, close=0.0))
+        # 標記和實際成交矛盾時，以有成交量的行情為準
+        db.add(TwIndustryIndex(name=tw_market.CLOSED, date=traded, close=0.0))
+        db.commit()
+        prices.refresh_prices(db, asset)
+        assert set(_bars(db)) == {date(2026, 12, 8), halted, traded}
+
+        us = prices.ensure_asset(db, "SPY")  # 其他市場不看台股的休市日
+        assert closed in _bars(db, us.symbol)
 
 
 def test_crawler_refreshes_when_official_day_is_missing(client, yahoo):

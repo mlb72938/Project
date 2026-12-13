@@ -6,7 +6,9 @@ import pandas as pd
 from app.i18n import tk, tr
 from app.services.analytics import (
     TRADING_DAYS,
+    beta,
     downside_deviation,
+    paired_returns,
     sharpe_ratio,
     sortino_ratio,
 )
@@ -58,12 +60,10 @@ def window_metrics(
     tail = rets[rets <= var95]
     cvar95 = float(tail.mean()) if len(tail) else var95
 
-    beta = corr = None
-    if bench is not None:
-        joined = pd.concat([rets, bench.pct_change()], axis=1, join="inner").dropna()
-        if len(joined) > 5 and joined.iloc[:, 1].var() > 0:
-            beta = joined.cov().iloc[0, 1] / joined.iloc[:, 1].var()
-            corr = joined.corr().iloc[0, 1]
+    b = corr = None
+    if bench is not None and len(paired := paired_returns(close, bench)) > 5:
+        b = beta(paired)
+        corr = paired.corr().iloc[0, 1]
     return {
         "total_return": total,
         "annualized_return": _safe(ann_ret),
@@ -75,7 +75,7 @@ def window_metrics(
         "calmar": _safe(ann_ret / abs(mdd)) if mdd < 0 else None,
         "var_95": var95,
         "cvar_95": cvar95,
-        "beta": _safe(beta),
+        "beta": _safe(b),
         "correlation": _safe(corr),
         "win_rate": float((rets > 0).mean()) if n else None,
         "best_day": float(rets.max()) if n else None,
@@ -105,6 +105,11 @@ def rolling_series(
     points: int = 756,
     risk_free: float = 0.0,
 ) -> list[dict]:
+    """Beta 以「共同交易日」滾動，其他指標用商品自己的交易日。
+
+    只有商品交易的日子（例：美股休市時的原油期貨）Beta 是空值，圖表會連過去；以前把這天的
+    空值留在視窗裡，之後整個視窗長度都算不出 Beta。
+    """
     rets = close.pct_change()
     vol = rets.rolling(window).std() * np.sqrt(TRADING_DAYS)
     mean = rets.rolling(window).mean() * TRADING_DAYS
@@ -112,9 +117,9 @@ def rolling_series(
     drawdown = close / close.cummax() - 1
     df = pd.DataFrame({"close": close, "vol": vol, "sharpe": sharpe, "drawdown": drawdown})
     if bench is not None:
-        b = bench.pct_change().reindex(close.index)
-        cov = rets.rolling(window).cov(b)
-        df["beta"] = cov / b.rolling(window).var().replace(0, np.nan)
+        paired = paired_returns(close, bench)
+        r, b = paired.iloc[:, 0], paired.iloc[:, 1]
+        df["beta"] = r.rolling(window).cov(b) / b.rolling(window).var().replace(0, np.nan)
     df = df.tail(points)
     return [{"date": idx, **{k: _safe(v) for k, v in row.items()}} for idx, row in df.iterrows()]
 

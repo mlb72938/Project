@@ -13,6 +13,7 @@
 
 import logging
 import re
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -211,6 +212,17 @@ def index_series(db: Session, name: str, days: int = 90) -> list[tuple[date, flo
         .limit(days)
     ).all()
     return [(d, c) for d, c in reversed(rows)]
+
+
+def closed_days(db: Session, days: Iterable[date]) -> set[date]:
+    """days 之中，證交所確認沒有開盤的日子（回補時留下的標記；範圍外或還沒查過的日期不算）"""
+    return set(
+        db.scalars(
+            select(TwIndustryIndex.date).where(
+                TwIndustryIndex.name == CLOSED, TwIndustryIndex.date.in_(list(days))
+            )
+        )
+    )
 
 
 def latest_index_date(db: Session) -> date | None:
