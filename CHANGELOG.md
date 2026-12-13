@@ -6,6 +6,13 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.8.4](https://github.com/mlb72938/Project/compare/v1.8.3...v1.8.4) (2026-12-13)
+
+
+### 錯誤修正
+
+* rolling beta gaps when the asset or its benchmark has a day off ([#79](https://github.com/mlb72938/Project/issues/79)) ([187e7a4](https://github.com/mlb72938/Project/commit/187e7a450a287ba5681293101615adb5d31a9891))
+
 ## [1.8.3](https://github.com/mlb72938/Project/compare/v1.8.2...v1.8.3) (2026-12-12)
 
 這一版修正幾個分析指標的算法。**升級後夏普值、Sortino、評分與組合波動的數字會和以前不同**，這是算法修正，行情資料沒有改變。
