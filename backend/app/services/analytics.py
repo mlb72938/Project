@@ -59,6 +59,22 @@ def sortino_ratio(rets: pd.Series, risk_free: float) -> float | None:
     return (annualized_mean(rets) - risk_free) / down if down > 0 else None
 
 
+def paired_returns(close: pd.Series, benchmark: pd.Series) -> pd.DataFrame:
+    """商品（第 0 欄）與基準（第 1 欄）的日報酬，只用兩邊都有收盤價的日期。
+
+    先對齊價格再算報酬：只有一邊交易的日子，漲跌會併入下一個共同交易日，兩邊涵蓋的
+    天數才相同。先各自算報酬再對齊，會拿一邊兩天的漲跌和另一邊一天的相比。
+    """
+    both = pd.concat([close, benchmark], axis=1, join="inner").dropna()
+    return both.pct_change().dropna()
+
+
+def beta(paired: pd.DataFrame) -> float | None:
+    """paired_returns() 的結果 → Beta；基準沒有波動時回傳 None"""
+    var = paired.iloc[:, 1].var() if len(paired) > 1 else 0.0
+    return float(paired.cov().iloc[0, 1] / var) if var > 0 else None
+
+
 def compute_metrics(
     close: pd.Series, risk_free: float = 0.0, benchmark: pd.Series | None = None
 ) -> dict:
@@ -70,11 +86,7 @@ def compute_metrics(
     mdd = max_drawdown(close)
     calmar = ann_ret / abs(mdd) if mdd < 0 else 0.0
     var_95 = float(np.percentile(rets, 5)) if n > 0 else 0.0
-    beta = None
-    if benchmark is not None:
-        joined = pd.concat([rets, daily_returns(benchmark)], axis=1, join="inner").dropna()
-        if len(joined) > 2 and joined.iloc[:, 1].var() > 0:
-            beta = float(joined.cov().iloc[0, 1] / joined.iloc[:, 1].var())
+    paired = paired_returns(close, benchmark) if benchmark is not None else None
     return {
         "last_close": float(close.iloc[-1]),
         "period_return": period_return,
@@ -85,7 +97,7 @@ def compute_metrics(
         "calmar_ratio": float(calmar),
         "max_drawdown": mdd,
         "var_95": var_95,
-        "beta": beta,
+        "beta": beta(paired) if paired is not None and len(paired) > 2 else None,
     }
 
 

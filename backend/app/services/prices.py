@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.crawler import twse
+from app.crawler import tw_market, twse
 from app.models import Asset, PriceBar, TwSecurity
 from app.services import classify
 from app.services.market_data import (
@@ -86,6 +86,21 @@ def fill_missing_close(db: Session, asset: Asset, result: FetchResult) -> pd.Dat
         return frame
     logger.info("%s 來源缺收盤價，已補上：%s", asset.symbol, ", ".join(map(str, filled)))
     return pd.concat([frame, pd.DataFrame.from_dict(filled, orient="index")]).sort_index()
+
+
+def drop_closed_days(db: Session, symbol: str, frame: pd.DataFrame) -> pd.DataFrame:
+    """台股：去掉休市日的假行情（例：2026-10-23，Yahoo 沿用前一天收盤價、成交量 0）。
+
+    成交量 0、價格不動不等於休市：分割前的停牌、沒有成交的日子也是這樣，
+    所以還要有證交所的休市標記。標記隔天才會寫入，之後更新行情時就會去掉。
+    """
+    if not classify.tw_code(symbol):
+        return frame
+    flat = (frame["volume"] == 0) & (frame["high"] == frame["low"])
+    if not flat.any() or not (closed := tw_market.closed_days(db, frame.index[flat])):
+        return frame
+    logger.info("%s 略過休市日的行情：%s", symbol, ", ".join(map(str, sorted(closed))))
+    return frame[~(flat & frame.index.isin(closed))]
 
 
 def normalize_symbol(symbol: str) -> str:
@@ -166,7 +181,8 @@ def _apply_result(asset: Asset, result: FetchResult, hint: str | None = None) ->
 
 
 def _replace_bars(db: Session, asset: Asset, result: FetchResult) -> None:
-    frame = adjust_unrecorded_splits(asset.symbol, fill_missing_close(db, asset, result))
+    frame = drop_closed_days(db, asset.symbol, fill_missing_close(db, asset, result))
+    frame = adjust_unrecorded_splits(asset.symbol, frame)
     db.execute(delete(PriceBar).where(PriceBar.asset_id == asset.id))
     db.add_all(
         PriceBar(

@@ -731,6 +731,7 @@
   "滾動指標": "Rolling metric",
   "Beta（對 {benchmark}）": "Beta (vs. {benchmark})",
   "以最近 {n} 個交易日滾動計算。": "Rolling window of the last {n} trading days. ",
+  "以最近 {n} 個共同交易日滾動計算（商品與基準都有交易的日子）。": "Rolling window of the last {n} days on which both the asset and its benchmark traded. ",
   "布林通道": "Bollinger Bands",
   "成交量": "Volume",
   "每日成交量": "Daily volume",

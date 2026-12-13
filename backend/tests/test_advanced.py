@@ -36,6 +36,34 @@ def test_rolling_series():
     assert pts[-1]["vol"] > 0 and pts[-1]["drawdown"] <= 0 and "beta" in pts[-1]
 
 
+def test_beta_survives_days_when_only_one_side_trades():
+    """商品固定是基準的 2 倍：任何一邊休市，Beta 都要是 2，而且不能留下一整段空白"""
+    bench = _close(300)
+    rets = 2 * bench.pct_change().fillna(0)
+    asset = 100 * (1 + rets).cumprod()
+    asset_only, bench_only = bench.index[150], bench.index[200]
+    b, a = bench.drop(asset_only), asset.drop(bench_only)
+
+    pts = {p["date"]: p["beta"] for p in risk.rolling_series(a, b, window=63)}
+    assert pts[asset_only] is None  # 基準休市那天沒有 Beta
+    after = [v for d, v in pts.items() if d > bench.index[64] and d != asset_only]
+    assert None not in after
+    assert after == pytest.approx([2.0] * len(after), abs=0.02)
+
+    year = risk.horizon_table(a, b, 0.0)[-1]
+    assert year["horizon"] == "1Y" and year["beta"] == pytest.approx(2.0, abs=0.01)
+    assert year["correlation"] == pytest.approx(1.0, abs=0.001)
+    assert analytics.compute_metrics(a, benchmark=b)["beta"] == pytest.approx(2.0, abs=0.01)
+
+
+def test_rolling_beta_stops_where_the_benchmark_stops():
+    """基準沒有更新時，最後一段維持空白，不沿用舊的 Beta"""
+    close = _close(200)
+    pts = risk.rolling_series(close, _close(200, seed=1).iloc[:-5], window=63)
+    assert [p["beta"] for p in pts[-5:]] == [None] * 5
+    assert pts[-6]["beta"] is not None
+
+
 def test_sharpe_is_the_same_on_every_page():
     """個股、風險、滾動圖、評分、投資組合、資產配置對同一段價格要算出同一個夏普值"""
     rf = 0.015

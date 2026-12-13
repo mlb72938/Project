@@ -140,11 +140,11 @@ export default function RiskTab({ symbol }: { symbol: string }) {
             {chart === "sharpe" && <ReferenceLine y={1} stroke="var(--c4)" strokeDasharray="4 4" />}
             {chart === "sharpe" && <Line dataKey="sharpe" name={t("夏普值")} stroke="var(--c1)" dot={false} />}
             {chart === "beta" && <ReferenceLine y={1} stroke="var(--muted)" strokeDasharray="4 4" />}
-            {chart === "beta" && <Line dataKey="beta" name={t("Beta（對 {benchmark}）", { benchmark: data.benchmark ?? "" })} stroke="var(--c3)" dot={false} />}
+            {chart === "beta" && <Line dataKey="beta" name={t("Beta（對 {benchmark}）", { benchmark: data.benchmark ?? "" })} stroke="var(--c3)" dot={false} connectNulls />}
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <p className="muted small-text">{chart !== "drawdown" && t("以最近 {n} 個交易日滾動計算。", { n: data.window })}{t(ROLLING_NOTE[chart])}</p>
+      <p className="muted small-text">{chart === "beta" ? t("以最近 {n} 個共同交易日滾動計算（商品與基準都有交易的日子）。", { n: data.window }) : chart !== "drawdown" && t("以最近 {n} 個交易日滾動計算。", { n: data.window })}{t(ROLLING_NOTE[chart])}</p>
     </>
   );
 }
