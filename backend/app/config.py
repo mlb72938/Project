@@ -37,6 +37,8 @@ class Settings(BaseSettings):
 
     # 監控與告警：Alertmanager 以此 token 呼叫 /api/ops/alerts
     alert_webhook_token: str = ""
+    # 系統狀態頁用來確認告警是否還在觸發；留空則只看資料庫的紀錄
+    alertmanager_url: str = ""
     # 選用：收到告警時轉發到 Discord / Telegram
     alert_discord_webhook: str = ""
     alert_telegram_token: str = ""

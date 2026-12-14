@@ -198,8 +198,20 @@ jobs:
             '[{"labels":{"alertname":"CISmokeTest","severity":"warning"},"annotations":{"summary":"CI 測試告警"}}]'
           for _ in $(seq 1 30); do
             if curl -fsSk https://localhost/api/ops/alerts -H "$AUTH" \
-               | jq -e 'map(.name) | index("CISmokeTest")' >/dev/null; then echo received; exit 0; fi
+               | jq -e 'map(.name) | index("CISmokeTest")' >/dev/null; then echo received; break; fi
             sleep 3
+          done
+          firing() {
+            curl -fsSk https://localhost/api/ops/status -H "$AUTH" \
+              | jq '.active_alerts | map(.name) | index("CISmokeTest") != null'
+          }
+          test "$(firing)" = true
+          # 告警解除後立刻不再顯示，不必等「已恢復」通知（group_interval 5 分鐘，部署時還可能漏掉）
+          curl -fsS -X POST http://localhost:9093/api/v2/alerts -H 'Content-Type: application/json' -d \
+            "[{\"labels\":{\"alertname\":\"CISmokeTest\",\"severity\":\"warning\"},\"endsAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]"
+          for _ in $(seq 1 10); do
+            if [ "$(firing)" = false ]; then echo cleared; exit 0; fi
+            sleep 2
           done
           exit 1
       - name: Grafana is served under /grafana

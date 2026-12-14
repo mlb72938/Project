@@ -397,6 +397,7 @@ Caddy 使用官方映像加上 DuckDNS 模組（[caddy/Dockerfile](caddy/Dockerf
   - Caddy 重新載入時透過 [deploy/caddy/env.sh](deploy/caddy/env.sh) 帶入 `DEFAULT_SNI`，與啟動時一致（少了它，用 IP 連線會出現 TLS 錯誤）。
 - **告警規則測試**：規則附有 promtool 單元測試（[alerts.test.yml](deploy/prometheus/alerts.test.yml)），CI 每次都會跑。
 - **告警流向**：Alertmanager → 後端 `/api/ops/alerts`（Bearer token 驗證）→ 存入資料庫，顯示在「系統狀態」頁。
+  - 頁面顯示前會向 Alertmanager（`ALERTMANAGER_URL`，compose 已設定）確認告警還在觸發，因為「已恢復」的通知可能在部署重啟時漏掉。連不上時照資料庫的紀錄顯示。
   - 在 `.env` 設定 `ALERT_DISCORD_WEBHOOK`，或 `ALERT_TELEGRAM_TOKEN` 加 `ALERT_TELEGRAM_CHAT_ID`，就會同步推播。
 
 ### 5. 資料庫備份與還原

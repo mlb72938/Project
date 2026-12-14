@@ -79,6 +79,25 @@ def store_alerts(db: Session, payload: dict) -> list[Alert]:
     return saved
 
 
+def still_firing(alerts: list[Alert]) -> list[Alert]:
+    """資料庫裡觸發中的告警，留下 Alertmanager 也還在觸發的。
+
+    「已恢復」的通知可能送不到：部署時後端重啟、Alertmanager 同時重新載入設定，之後也不會補送。
+    只看資料庫的話，這筆告警會一直顯示。連不上 Alertmanager 時照資料庫顯示，不隱藏告警。
+    """
+    url = get_settings().alertmanager_url.rstrip("/")
+    if not url or not alerts:
+        return alerts
+    try:
+        resp = httpx.get(f"{url}/api/v2/alerts", timeout=2)
+        resp.raise_for_status()
+        live = {a["fingerprint"] for a in resp.json()}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        logger.warning("無法向 Alertmanager 確認告警，依資料庫紀錄顯示：%s", type(exc).__name__)
+        return alerts
+    return [a for a in alerts if a.fingerprint in live]
+
+
 def format_message(alerts: list[Alert]) -> str:
     lines = []
     for a in alerts:
