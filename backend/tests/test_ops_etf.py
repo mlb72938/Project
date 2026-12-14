@@ -1,3 +1,6 @@
+import httpx
+
+from app import alerts
 from app.config import get_settings
 
 
@@ -47,6 +50,60 @@ def test_alert_webhook_requires_token_and_stores(client, monkeypatch):
     client.post("/api/ops/alerts", json=payload, headers={"Authorization": "Bearer s3cret"})
     assert client.get("/api/ops/status").json()["active_alerts"] == []
     assert len(client.get("/api/ops/alerts").json()) == 2
+
+
+def test_alert_without_resolved_notice_is_checked_with_alertmanager(client, monkeypatch):
+    """「已恢復」的通知沒送到時，以 Alertmanager 為準；連不上時照資料庫顯示"""
+
+    def alert(name: str, fingerprint: str) -> dict:
+        return {
+            "status": "firing",
+            "fingerprint": fingerprint,
+            "labels": {"alertname": name, "severity": "warning"},
+            "annotations": {"summary": name},
+        }
+
+    def active() -> list[str]:
+        return sorted(a["name"] for a in client.get("/api/ops/status").json()["active_alerts"])
+
+    calls: list[str] = []
+    reply: dict = {}
+
+    def get(url, **kw):
+        calls.append(url)
+        if "error" in reply:
+            raise reply["error"]
+        return httpx.Response(
+            reply.get("code", 200), json=reply["json"], request=httpx.Request("GET", url)
+        )
+
+    monkeypatch.setattr(alerts.httpx, "get", get)
+    s = get_settings()
+    monkeypatch.setattr(s, "alert_webhook_token", "s3cret")
+    monkeypatch.setattr(s, "alertmanager_url", "http://alertmanager:9093/")
+    assert active() == [] and calls == []  # 沒有觸發中的紀錄就不必問
+
+    client.post(
+        "/api/ops/alerts",
+        json={"alerts": [alert("CrawlerStale", "f1"), alert("HighLatency", "f2")]},
+        headers={"Authorization": "Bearer s3cret"},
+    )
+    reply["json"] = [{"fingerprint": "f2"}]  # f1 已經恢復，但沒有收到通知
+    assert active() == ["HighLatency"]
+    assert calls == ["http://alertmanager:9093/api/v2/alerts"]
+    reply["json"] = []
+    assert active() == []
+
+    both = ["CrawlerStale", "HighLatency"]
+    reply["json"] = {"message": "not a list"}
+    assert active() == both
+    reply.update(code=503, json=[])
+    assert active() == both
+    reply["error"] = httpx.ConnectError("down")
+    assert active() == both
+    calls.clear()
+    monkeypatch.setattr(s, "alertmanager_url", "")  # 沒有啟用監控
+    assert active() == both and calls == []
 
 
 def test_etf_profile_compare_and_holders(client):

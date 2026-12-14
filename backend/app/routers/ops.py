@@ -67,6 +67,7 @@ def system_status(_: User = Depends(get_current_user), db: Session = Depends(get
         )
         if resolved is None and all(x.fingerprint != a.fingerprint for x in active):
             active.append(a)
+    active = alert_svc.still_firing(active)
     quality = db.scalars(
         select(DataQualityIssue)
         .where(DataQualityIssue.created_at >= datetime.now(UTC) - timedelta(hours=24))
