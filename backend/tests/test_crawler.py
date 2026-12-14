@@ -1,4 +1,6 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from sqlalchemy import select
@@ -279,3 +281,146 @@ def test_tw_symbol_news_uses_chinese_name(anon, monkeypatch):
         jobs.crawl_symbol_news(db, "2330.TW", "TAIWAN SEMICONDUCTOR MANUFACTURING")
     google = [u for u in calls if "news.google.com" in u]
     assert google and "%E5%8F%B0%E7%A9%8D%E9%9B%BB" in google[0] and "TAIWAN" not in google[0]
+
+
+def _rss(*entries: tuple[str, str, str, datetime]) -> FakeResp:
+    """(標題, 網址, 來源, 發布時間) → Google News 格式的 RSS 回應"""
+    body = "".join(
+        f"<item><title>{title} - {source}</title><link>{url}</link>"
+        f'<source url="https://s.example">{source}</source>'
+        f"<pubDate>{format_datetime(at)}</pubDate></item>"
+        for title, url, source, at in entries
+    )
+    resp = FakeResp()
+    resp.content = f'<rss version="2.0"><channel><title>G</title>{body}</channel></rss>'.encode()
+    return resp
+
+
+def _topic(url: str) -> str:
+    """請求網址 → 產業主題"""
+    q = parse_qs(urlsplit(url).query)["q"][0]
+    return next(tag for tag, query in jobs.INDUSTRY_TOPICS if query == q)
+
+
+def test_partial_crawl_retries_only_the_missed_topics(client, monkeypatch):
+    """抓到一半被限流：記成「部分完成」而不是成功，下一輪只補漏掉的主題"""
+    calls: list[str] = []
+    limited_at: set[str] = {"金融"}
+    now = datetime.now(UTC)
+
+    def get(url, **kw):
+        topic = _topic(url)
+        calls.append(topic)
+        if topic in limited_at:
+            return Resp429()
+        return _rss((f"{topic}產業的一則新聞", f"https://ex.com/{topic}", "甲報", now))
+
+    monkeypatch.setattr(feeds.httpx, "get", get)
+    topics = [tag for tag, _ in jobs.INDUSTRY_TOPICS]
+    with SessionLocal() as db:
+        run = jobs.crawl_industry_news(db)
+        assert calls == topics[:4]
+        assert run.status == "partial" and run.items == 3  # 已抓到的照常保留
+        assert "429" in run.error
+        assert jobs.missed_tags(run) == set(topics[3:])
+        assert jobs.due(db, "industry_news", jobs.INDUSTRY_NEWS_HOURS)  # 不必再等 2 小時
+
+        jobs_status = client.get("/api/ops/status", headers={"Accept-Language": "en"}).json()
+        job = next(j for j in jobs_status["crawl_jobs"] if j["job"] == "industry_news")
+        assert job["last_status"] == "partial"
+        assert "not requested (source paused)" in job["error"] and "未送出" not in job["error"]
+
+        # 暫停結束後的下一輪：只送漏掉的四個主題，全部完成才算成功
+        feeds._cooldown.clear()
+        limited_at.clear()
+        calls.clear()
+        run = jobs.crawl_industry_news(db)
+        assert calls == topics[3:] and run.status == "success" and run.error == ""
+        assert not jobs.due(db, "industry_news", jobs.INDUSTRY_NEWS_HOURS)
+
+        calls.clear()
+        jobs.crawl_industry_news(db)
+        assert calls == topics  # 上一輪完整：全部照原本的順序
+
+
+def test_missed_topics_go_first_after_a_long_gap(anon, monkeypatch):
+    """部分完成之後隔了很久（例如主機暫停）：全部重抓，漏掉的排前面"""
+    from app.models import CrawlRun
+
+    calls: list[str] = []
+
+    def get(url, **kw):
+        calls.append(_topic(url))
+        return _rss()
+
+    monkeypatch.setattr(feeds.httpx, "get", get)
+    with SessionLocal() as db:
+        db.add(
+            CrawlRun(
+                job="industry_news",
+                status="partial",
+                error="能源：news.google.com 回應 429 請求太頻繁；航運：未送出（來源暫停中）",
+                started_at=datetime.now(UTC) - timedelta(hours=10),
+            )
+        )
+        db.commit()
+        assert jobs.crawl_industry_news(db).status == "success"
+    assert calls[:2] == ["能源", "航運"] and len(calls) == len(jobs.INDUSTRY_TOPICS)
+
+
+def test_one_failing_query_does_not_hide_the_others(anon, monkeypatch):
+    """其他查詢成功但沒有新文章時，以前會整輪記成失敗"""
+
+    def get(url, **kw):
+        if "Fed" in url:
+            raise ConnectionError("offline")
+        return _rss()
+
+    monkeypatch.setattr(feeds.httpx, "get", get)
+    with SessionLocal() as db:
+        run = jobs.crawl_market_news(db)
+        assert run.status == "partial" and run.items == 0
+        assert jobs.missed_tags(run) == {"總經"}
+
+
+def test_industry_news_reads_the_whole_feed_and_drops_repeats(anon, monkeypatch):
+    from app.models import NewsArticle
+
+    now = datetime.now(UTC)
+    old = now - timedelta(days=5)
+    entries = [(f"金控獲利報導第 {i} 篇", f"https://ex.com/{i}", "甲報", old) for i in range(45)]
+    entries += [
+        ("金控今天的新消息", "https://ex.com/new", "甲報", now),  # 依相關性排在 30 名之後
+        ("金控今天的新消息", "https://ex.com/new-2", "甲報", now),  # 同一篇的另一個網址
+        ("金控 今天的新消息", "https://ex.com/new-3", "乙報", now),  # 轉載，多一個空白
+        ("iKnow", "https://ex.com/iknow", "科技產業資訊室", now),
+        ("太平洋新聞網", "https://ex.com/site", "太平洋新聞網", now),
+    ]
+    monkeypatch.setattr(
+        feeds.httpx,
+        "get",
+        lambda url, **kw: _rss(*entries) if _topic(url) == "金融" else _rss(),
+    )
+    with SessionLocal() as db:
+        db.add(
+            NewsArticle(
+                title="金控獲利報導第 0 篇",
+                url="https://ex.com/last-month",
+                source="甲報",
+                summary="",
+                category="industry",
+                tag="金融",
+                sentiment=0,
+                published_at=now - timedelta(days=20),  # 超過 7 天：不是轉載，新的照存
+            )
+        )
+        db.commit()
+        assert jobs.crawl_industry_news(db).items == 46
+        titles = [
+            n.title
+            for n in db.scalars(select(NewsArticle).where(NewsArticle.url.like("%ex.com/%")))
+        ]
+        assert titles.count("金控獲利報導第 0 篇") == 2
+        assert sum("新消息" in x for x in titles) == 1
+        assert not {"iKnow", "太平洋新聞網"} & set(titles)
+        assert jobs.crawl_industry_news(db).items == 0  # 再抓一次不會重複

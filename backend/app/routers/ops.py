@@ -51,7 +51,7 @@ def system_status(_: User = Depends(get_current_user), db: Session = Depends(get
                 "last_status": last.status if last else None,
                 "last_run": last.started_at if last else None,
                 "last_success": last_ok,
-                "error": (last.error if last and last.status == "failed" else ""),
+                "error": (last.error if last and last.status in ("failed", "partial") else ""),
             }
         )
     firing = db.scalars(

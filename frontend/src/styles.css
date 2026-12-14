@@ -95,6 +95,7 @@ table.corr td { text-align: center; }
 /* ---- 活動紀錄 ---- */
 .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 /* 長字串（活動紀錄的路徑與輸入內容）才允許任意斷行；代號等短字串不可斷開 */
+.wrap-text { white-space: normal; min-width: 240px; }
 .wrap-all { white-space: normal; word-break: break-all; max-width: 420px; }
 .method { font-size: 11px; font-weight: 600; padding: .1rem .4rem; border-radius: 4px; background: var(--grid); }
 .m-post { color: var(--c4); } .m-delete { color: var(--up); } .m-patch { color: var(--c2); } .m-get { color: var(--c1); }
@@ -294,6 +295,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); 
 
 .status-pill { display: inline-flex; align-items: center; gap: .3rem; font-size: 12px; font-weight: 600; padding: .15rem .6rem; border-radius: 999px; }
 .status-pill.good { color: var(--c4); background: color-mix(in srgb, var(--c4) 14%, transparent); }
+.status-pill.warn { color: var(--c2); background: color-mix(in srgb, var(--c2) 14%, transparent); }
 .status-pill.bad { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
 .status-pill.idle { color: var(--muted); background: var(--grid); }
 .alert-list { display: flex; flex-direction: column; gap: .6rem; }
