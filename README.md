@@ -342,7 +342,7 @@ make dev-down   # 停止（開發資料庫的資料保留）；make dev-reset �
 | 內網機器 + DuckDNS 免費網域 | `PUBLIC_URL=https://<名稱>.duckdns.org`，`TLS_MODE=duckdns`，`DUCKDNS_TOKEN`，`ACME_EMAIL` | Let's Encrypt 正式憑證，以 DNS 驗證，不需要對外開放連接埠 |
 | 公開網域 | `PUBLIC_URL=https://fin.example.com`，`TLS_MODE=acme`，`ACME_EMAIL` | Let's Encrypt，HTTP 驗證（需要 80 與 443 對外可達）。舊寫法 `TLS_MODE=you@example.com` 仍可使用 |
 
-Caddy 使用官方映像加上 DuckDNS 模組（[caddy/Dockerfile](caddy/Dockerfile)），部署時在 VM 上建置，第一次約需 1～2 分鐘。
+Caddy 使用官方映像加上 DuckDNS 模組（[caddy/Dockerfile](caddy/Dockerfile)），部署時在 VM 上建置，第一次與升級 Caddy 時約需 3～5 分鐘，建置期間網站照常運作。
 
 #### 改用 DuckDNS 正式憑證
 
