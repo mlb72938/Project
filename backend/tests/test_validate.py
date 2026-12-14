@@ -46,6 +46,45 @@ def test_tw_etf_rules():
     )
 
 
+def test_units_change_published_a_day_late():
+    """海外、債券 ETF 的官方增減晚一天：等於前一天的單位數變化時不警告"""
+    row = {"name": "元大S&P500", "units": 654_485_000, "units_change": 1_000_000}
+    row["quote_date"] = TODAY
+    check = lambda diff: rules(  # noqa: E731
+        validate.check_tw_etf("00646", row, 654_485_000, False, TODAY, diff)
+    )
+    assert check(1_000_000) == set()
+    mismatch = {("units_change_mismatch", "warning")}
+    assert check(500_000) == mismatch and check(None) == mismatch
+
+
+def test_repeated_warnings_are_recorded_once_a_day(anon):
+    from datetime import UTC, datetime, timedelta
+
+    from app.models import DataQualityIssue
+
+    warn = validate.Issue("tw_etf_info", "stale", validate.WARNING, "0050", "舊")
+    err = validate.Issue("tw_etf_info", "units_invalid", validate.ERROR, "0050", "0")
+    other = validate.Issue("tw_etf_info", "stale", validate.WARNING, "0056", "舊")
+
+    def count(db, rule, subject="0050"):
+        return db.query(DataQualityIssue).filter_by(rule=rule, subject=subject).count()
+
+    with SessionLocal() as db:
+        for _ in range(3):
+            validate.record(db, [warn, warn, err])
+            db.commit()
+        assert count(db, "stale") == 1
+        assert count(db, "units_invalid") == 3  # error 每次都記，告警依近 24 小時的筆數判斷
+        validate.record(db, [other])
+        db.query(DataQualityIssue).filter_by(rule="stale", subject="0050").update(
+            {"created_at": datetime.now(UTC) - timedelta(hours=25)}
+        )
+        validate.record(db, [warn])
+        db.commit()
+        assert count(db, "stale") == 2 and count(db, "stale", "0056") == 1
+
+
 def test_holdings_rules():
     lines = [{"code": "2330", "kind": "stock", "shares": 1000}]
     assert validate.check_holdings("0050", TODAY, lines, None, 1e6, 0.98e6, False, TODAY) == []

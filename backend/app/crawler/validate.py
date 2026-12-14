@@ -10,7 +10,7 @@ Prometheus 告警規則 DataQualityErrors 會在近 24 小時出現 error 時觸
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.i18n import tk
@@ -35,9 +35,29 @@ def has_errors(issues: list[Issue]) -> bool:
     return any(i.severity == ERROR for i in issues)
 
 
+REPEAT_WINDOW = timedelta(hours=24)
+
+
 def record(db: Session, issues: list[Issue]) -> None:
-    """寫入驗證結果並清除超過保留期限的舊紀錄（呼叫端負責 commit）"""
+    """寫入驗證結果並清除超過保留期限的舊紀錄（呼叫端負責 commit）。
+
+    每輪爬蟲會重新檢查同一份資料：24 小時內內容相同的 warning 只記一次。error 每次都記，
+    告警依近 24 小時的 error 筆數判斷，少記會在問題還在時誤報恢復。
+    """
+    past = DataQualityIssue
+    seen = {
+        tuple(r)
+        for r in db.execute(
+            select(past.dataset, past.rule, past.subject, past.message).where(
+                past.severity == WARNING, past.created_at >= datetime.now(UTC) - REPEAT_WINDOW
+            )
+        )
+    }
     for i in issues:
+        key = (i.dataset, i.rule, i.subject[:50], i.message[:500])
+        if i.severity == WARNING and key in seen:
+            continue
+        seen.add(key)
         db.add(
             DataQualityIssue(
                 dataset=i.dataset,
@@ -76,7 +96,9 @@ def check_tw_etf(
     prev_units: float | None,
     gap: bool,
     today: date,
+    prev_diff: float | None = None,
 ) -> list[Issue]:
+    """prev_units：前一個交易日的單位數；prev_diff：前一個交易日的單位數變化"""
     ds = "tw_etf_info"
     out = check_name(ds, code, row.get("name", ""))
     units = row.get("units")
@@ -93,7 +115,9 @@ def check_tw_etf(
         out.append(Issue(ds, "units_change_not_lot", WARNING, code, msg))
     if change is not None and prev_units is not None and not gap:
         diff = units - prev_units
-        if abs(diff - change) > 0.5:
+        # 海外、債券、槓桿 ETF 的官方增減晚一天公布，等於前一天的單位數變化，是正常情形
+        lagged = prev_diff is not None and abs(prev_diff - change) <= 0.5
+        if abs(diff - change) > 0.5 and not lagged:
             out.append(
                 Issue(
                     ds,

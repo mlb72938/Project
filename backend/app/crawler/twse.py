@@ -17,7 +17,8 @@ app/crawler/holdings 向各投信抓取。
 import html
 import logging
 import re
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import select
@@ -27,6 +28,7 @@ from app.config import get_settings
 from app.models import Asset, EtfProfile, TwEtfFlow, TwEtfInfo, TwSecurity
 
 logger = logging.getLogger(__name__)
+_TAIPEI = ZoneInfo("Asia/Taipei")
 
 URL_BASIC = "https://openapi.twse.com.tw/v1/opendata/t187ap47_L"
 URL_PRODUCTS = "https://www.twse.com.tw/zh/ETFortune/ajaxProductsResult"
@@ -239,7 +241,21 @@ def _weekdays_between(a: date, b: date) -> int:
     return sum(1 for i in range(1, (b - a).days) if (a + timedelta(days=i)).weekday() < 5)
 
 
-def refresh(db: Session, today: date | None = None) -> int:
+CLOSE_UPDATE = time(17, 30)  # 台北時間；收盤後的資料最早這時候更新（與 jobs.AFTER_CLOSE 相同）
+
+
+def _not_updated_yet(data: dict, prev: TwEtfFlow, now: datetime) -> bool:
+    """盤中：MIS 的日期已經是今天，但單位數與增減都還是前一個交易日的內容"""
+    local = now.astimezone(_TAIPEI)
+    return (
+        data.get("quote_date") == local.date()
+        and local.time() < CLOSE_UPDATE
+        and bool(data.get("units_change"))
+        and (data.get("units"), data["units_change"]) == (prev.units, prev.units_change)
+    )
+
+
+def refresh(db: Session, today: date | None = None, now: datetime | None = None) -> int:
     """更新所有台股 ETF 官方資料與當日申贖，並修正目錄中台股 ETF 的類型、子類型與名稱。
 
     回傳更新筆數。"""
@@ -248,7 +264,7 @@ def refresh(db: Session, today: date | None = None) -> int:
     if get_settings().market_data_provider == "demo":
         return 0
     rows = fetch_all()
-    now = datetime.now(UTC)
+    now = now or datetime.now(UTC)
     today = today or now.date()
     # 交易簡稱優先：上櫃 ETF 不在 t187ap47_L，MIS 又常給法定全名
     trading = dict(
@@ -267,10 +283,17 @@ def refresh(db: Session, today: date | None = None) -> int:
             data["name"] = trading[code]
         qd = data.get("quote_date")
         flows = recent.get(code, {})
-        prev_date = max((d for d in flows if qd and d < qd), default=None)
-        prev = flows.get(prev_date) if prev_date else None
+        earlier = [flows[d] for d in sorted(flows) if qd and d < qd]
+        prev = earlier[-1] if earlier else None
         gap = bool(prev and _weekdays_between(prev.date, qd) > 0)
-        row_issues = validate.check_tw_etf(code, data, prev.units if prev else None, gap, today)
+        prev_diff = None
+        if len(earlier) > 1 and not earlier[-1].gap:
+            prev_diff = earlier[-1].units - earlier[-2].units
+        if pending := prev is not None and _not_updated_yet(data, prev, now):
+            data["units_change"] = None  # 不把前一天的申贖當成今天的；收盤後會再更新
+        row_issues = validate.check_tw_etf(
+            code, data, prev.units if prev else None, gap, today, prev_diff
+        )
         issues += row_issues
 
         row = existing.get(code) or TwEtfInfo(code=code)
@@ -278,7 +301,7 @@ def refresh(db: Session, today: date | None = None) -> int:
             setattr(row, k, v)
         row.fetched_at = now
         db.add(row)
-        if qd and data.get("units") and not validate.has_errors(row_issues):
+        if qd and data.get("units") and not pending and not validate.has_errors(row_issues):
             change, source = data.get("units_change"), "mis"
             if change is None and prev is not None and not gap:
                 change, source = data["units"] - prev.units, "diff"

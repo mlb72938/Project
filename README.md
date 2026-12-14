@@ -528,7 +528,7 @@ cd backend && uv run python -m app.tools.rating_backtest --weeks 104
 | [cd.yml](.github/workflows/cd.yml) | CI 成功、正式版發佈、手動 | 建置並推送映像到 GHCR（`sha-*`、`main`、`X.Y.Z`、`latest`），再由 self-hosted runner 部署到 VM（含冒煙測試與自動回滾）。正式版發佈時只建置映像，等 main 的 CI 通過後才部署 |
 | [live-sources.yml](.github/workflows/live-sources.yml) | 每個交易日 20:45（台北）、手動 | 連線到 TWSE、TPEx、各投信的契約測試；來源改版時提早發現 |
 | [release.yml](.github/workflows/release.yml) | push main | release-please 自動維護版本號、CHANGELOG、Release PR；發佈時呼叫 CD 建置 `X.Y.Z` 與 `latest` 映像（不部署） |
-| Dependabot | 每週 | Python、npm、Docker、Actions 相依套件更新 |
+| Dependabot | 每週（Docker、Actions 每月） | Python、npm、Docker（含 Caddy 與 docker-compose.yml 的監控映像）、Actions 相依套件更新。PostgreSQL 主要版本要搬移資料，不自動開 PR |
 
 ## Podman
 

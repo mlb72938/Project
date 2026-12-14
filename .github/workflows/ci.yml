@@ -81,19 +81,29 @@ jobs:
         run: |
           docker compose config -q
           docker compose --profile monitoring config -q
+      - name: Image versions (same as docker-compose.yml and caddy/Dockerfile)
+        run: |
+          prom="$(sed -n 's/^ *image: \(prom\/prometheus:[^ ]*\).*/\1/p' docker-compose.yml)"
+          am="$(sed -n 's/^ *image: \(prom\/alertmanager:[^ ]*\).*/\1/p' docker-compose.yml)"
+          caddy="$(sed -n 's/^FROM \(caddy:[0-9.]*-alpine\).*/\1/p' caddy/Dockerfile)"
+          echo "prometheus=$prom alertmanager=$am caddy=$caddy"
+          test -n "$prom" && test -n "$am" && test -n "$caddy"
+          # 建置用與執行用的 Caddy 版本要相同
+          test "$(grep -oE '^FROM caddy:[0-9.]+' caddy/Dockerfile | sort -u | wc -l)" = 1
+          { echo "PROM_IMAGE=$prom"; echo "AM_IMAGE=$am"; echo "CADDY_IMAGE=$caddy"; } >> "$GITHUB_ENV"
       - name: Prometheus config + alert rule unit tests
         run: |
           docker run --rm -v "$PWD/deploy/prometheus:/etc/prometheus" --entrypoint promtool \
-            prom/prometheus:v2.55.1 check config /etc/prometheus/prometheus.yml
+            "$PROM_IMAGE" check config /etc/prometheus/prometheus.yml
           docker run --rm -v "$PWD/deploy/prometheus:/etc/prometheus" -w /etc/prometheus --entrypoint promtool \
-            prom/prometheus:v2.55.1 test rules alerts.test.yml
+            "$PROM_IMAGE" test rules alerts.test.yml
       - name: Alertmanager config
         run: |
           docker run --rm -v "$PWD/deploy/alertmanager:/cfg" --entrypoint amtool \
-            prom/alertmanager:v0.27.0 check-config /cfg/alertmanager.yml
+            "$AM_IMAGE" check-config /cfg/alertmanager.yml
       - name: Caddyfile
         run: |
-          docker run --rm -v "$PWD/deploy/caddy:/cfg" caddy:2.8.4-alpine \
+          docker run --rm -v "$PWD/deploy/caddy:/cfg" "$CADDY_IMAGE" \
             caddy validate --config /cfg/Caddyfile --adapter caddyfile
       - name: Grafana dashboards are valid JSON
         run: for f in deploy/grafana/dashboards/*.json; do jq empty "$f"; done
