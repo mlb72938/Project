@@ -12,6 +12,7 @@ from app.services.analytics import (
     sharpe_ratio,
     sortino_ratio,
 )
+from app.services.market_data import period_bars
 
 HORIZONS: list[tuple[str, str, int]] = [
     ("1M", tk("1 個月"), 21),
@@ -102,10 +103,12 @@ def rolling_series(
     close: pd.Series,
     bench: pd.Series | None,
     window: int = 63,
-    points: int = 756,
+    points: int = period_bars("5y"),
     risk_free: float = 0.0,
 ) -> list[dict]:
-    """Beta 以「共同交易日」滾動，其他指標用商品自己的交易日。
+    """回傳最近 points 天，涵蓋頁面上能選的最長期間；顯示哪一段由前端決定。
+
+    Beta 以「共同交易日」滾動，其他指標用商品自己的交易日。
 
     只有商品交易的日子（例：美股休市時的原油期貨）Beta 是空值，圖表會連過去；以前把這天的
     空值留在視窗裡，之後整個視窗長度都算不出 Beta。

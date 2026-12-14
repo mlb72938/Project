@@ -25,14 +25,24 @@ export default function AssetDetail() {
   const { symbol = "" } = useParams();
   const [period, setPeriod] = useState<Period>("1y");
   const [benchmark, setBenchmark] = useState("");
+  // 查詢成功的基準才傳給風險分頁：打錯代號時兩邊都維持原本的基準
+  const [appliedBenchmark, setAppliedBenchmark] = useState("");
   const [data, setData] = useState<Analysis | null>(null);
   const tabs = isTwSymbol(symbol) ? TW_TABS : TABS;
   const [tab, setTab] = useTabParam(tabs.map(([k]) => k), "technical");
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let stale = false; // 選擇又改變後，忽略較晚回來的舊結果
     setError("");
-    api.analysis(symbol, period, benchmark || undefined).then(setData).catch((e) => setError(e.message));
+    api.analysis(symbol, period, benchmark || undefined)
+      .then((d) => {
+        if (stale) return;
+        setData(d);
+        setAppliedBenchmark(benchmark);
+      })
+      .catch((e) => !stale && setError(e.message));
+    return () => { stale = true; };
   }, [symbol, period, benchmark]);
 
   return (
@@ -52,7 +62,7 @@ export default function AssetDetail() {
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       <div className="tab-panel" key={tab}>
         {tab === "technical" && (data ? <TechnicalTab data={data} /> : <SkeletonBlock height={360} />)}
-        {tab === "risk" && <RiskTab symbol={symbol} />}
+        {tab === "risk" && <RiskTab symbol={symbol} from={data?.series[0]?.date} benchmark={appliedBenchmark} />}
         {tab === "rating" && <RatingTab symbol={symbol} />}
         {tab === "chips" && <ChipsPanel symbol={symbol} />}
         {tab === "info" && <InfoTab symbol={symbol} lastClose={data?.metrics.last_close ?? null} />}

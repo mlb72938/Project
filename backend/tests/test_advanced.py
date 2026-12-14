@@ -4,6 +4,7 @@ import pytest
 
 from app.services import analytics, optimizer, rating, risk
 from app.services.analytics import indicators
+from app.services.market_data import period_bars
 
 
 def _close(n=800, mu=0.0004, sigma=0.01, seed=0):
@@ -34,6 +35,14 @@ def test_beta_and_grade():
 def test_rolling_series():
     pts = risk.rolling_series(_close(), _close(seed=1), window=63)
     assert pts[-1]["vol"] > 0 and pts[-1]["drawdown"] <= 0 and "beta" in pts[-1]
+
+
+def test_rolling_series_covers_the_longest_period():
+    """頁面可以選 5 年，滾動圖的資料也要有 5 年（和其他分頁同樣是 1260 筆報酬）"""
+    close = _close(1400)
+    pts = risk.rolling_series(close, None)
+    assert len(pts) == period_bars("5y") == 1261
+    assert pts[0]["date"] == close.index[-1261] and pts[-1]["date"] == close.index[-1]
 
 
 def test_beta_survives_days_when_only_one_side_trades():
@@ -193,6 +202,12 @@ def test_api_risk_rating_optimize(client):
     assert r["benchmark"] == "^GSPC"
     assert [h["horizon"] for h in r["horizons"]] == ["1M", "3M", "6M", "1Y", "3Y", "5Y"]
     assert r["rr"] and r["rolling"][-1]["beta"] is not None
+    # 指定基準時，表格與滾動圖都改用它
+    client.post("/api/assets", json={"symbol": "SPY"})
+    spy = client.get("/api/analysis/AAPL/risk", params={"benchmark": "SPY"}).json()
+    assert spy["benchmark"] == "SPY"
+    assert spy["horizons"][3]["beta"] != r["horizons"][3]["beta"]
+    assert spy["rolling"][-1]["beta"] != r["rolling"][-1]["beta"]
 
     rt = client.get("/api/analysis/AAPL/rating").json()
     assert 0 <= rt["score"] <= 100 and rt["rating"]
