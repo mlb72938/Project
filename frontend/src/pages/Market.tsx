@@ -21,9 +21,10 @@ const NEWS_TABS = [
   ["industry", tk("產業趨勢")],
   ["symbol", tk("個股新聞")],
 ] as const;
-type View = "overview" | "sectors" | "tw" | "dividends" | "news";
+type View = "overview" | "rates" | "sectors" | "tw" | "dividends" | "news";
 const VIEWS: Array<[View, string]> = [
   ["overview", tk("總覽")],
+  ["rates", tk("國債")],
   ["sectors", tk("產業輪動")],
   ["tw", tk("台股資金")],
   ["dividends", tk("除權息")],
@@ -31,6 +32,8 @@ const VIEWS: Array<[View, string]> = [
 ];
 const VIEW_KEYS = VIEWS.map(([k]) => k);
 const NEWS_PAGE = 20;
+/** 總覽只列主要天期，全部天期在「國債」分頁（總覽放 14 列在手機上會過長） */
+const KEY_RATES = ["UST3M", "UST2Y", "UST5Y", "UST10Y", "UST30Y"];
 type Horizon = "change_1w" | "change_1m" | "change_3m" | "change_ytd";
 const HORIZONS: Array<[Horizon, string]> = [
   ["change_1w", tk("1 週")],
@@ -38,6 +41,13 @@ const HORIZONS: Array<[Horizon, string]> = [
   ["change_3m", tk("3 月")],
   ["change_ytd", tk("今年")],
 ];
+
+/** 利率的變動是百分點差額，顯示成基點（0.01 個百分點 = 1 bp）；其他是漲跌幅 */
+function Change({ value, isRate }: { value: number | null; isRate: boolean }) {
+  if (!isRate || value == null) return <td className={`r ${tone(value)}`}>{pct(value)}</td>;
+  const bp = Math.round(value * 100);
+  return <td className={`r ${bp ? tone(bp) : ""}`}>{signed(bp)} bp</td>;
+}
 
 function IndicatorTable({ rows }: { rows: MarketIndicator[] }) {
   const isRate = rows[0]?.category === "rate";
@@ -57,9 +67,9 @@ function IndicatorTable({ rows }: { rows: MarketIndicator[] }) {
                 {r.name} {r.data_source === "demo" && <span className="badge">{t("模擬")}</span>}
               </td>
               <td className="r">{num(r.last)}</td>
-              <td className={`r ${tone(r.change_1d)}`}>{pct(r.change_1d)}</td>
-              <td className={`r ${tone(r.change_1m)}`}>{pct(r.change_1m)}</td>
-              <td className={`r ${tone(r.change_ytd)}`}>{pct(r.change_ytd)}</td>
+              <Change value={r.change_1d} isRate={isRate} />
+              <Change value={r.change_1m} isRate={isRate} />
+              <Change value={r.change_ytd} isRate={isRate} />
               <td>{r.spark && <Sparkline data={r.spark} />}</td>
             </tr>
           ))}
@@ -115,6 +125,7 @@ export default function Market() {
     .filter((r) => r[horizon] != null)
     .map((r) => ({ name: r.name, value: (r[horizon] as number) * 100 }))
     .sort((a, b) => b.value - a.value);
+  const keyRates = (grouped.rate ?? []).filter((r) => KEY_RATES.includes(r.symbol));
   const lastRun = runs[0];
 
   return (
@@ -147,7 +158,10 @@ export default function Market() {
                 .map((c) => (
                   <div key={c}>
                     <h2>{CATEGORY_LABEL[c]}</h2>
-                    <IndicatorTable rows={grouped[c]} />
+                    <IndicatorTable rows={c === "rate" && keyRates.length ? keyRates : grouped[c]} />
+                    {c === "rate" && keyRates.length < grouped[c].length && keyRates.length > 0 && (
+                      <button className="ghost" onClick={() => setView("rates")}>{t("查看全部 {n} 個天期", { n: grouped[c].length })}</button>
+                    )}
                   </div>
                 ))}
             </div>
@@ -158,6 +172,16 @@ export default function Market() {
                 {lastRun.error && ` · ${lastRun.error.slice(0, 120)}`}
               </p>
             )}
+          </>
+        )}
+
+        {view === "rates" && (
+          <>
+            <h2>{t("美國國債殖利率（%）")}</h2>
+            {!ov && !error && <SkeletonBlock height={260} />}
+            {ov && !grouped.rate && <p className="muted">{t("還沒有殖利率資料，等待系統下次更新。")}</p>}
+            {grouped.rate && <IndicatorTable rows={grouped.rate} />}
+            <p className="muted small-text">{t("美國財政部每個交易日公布一次（美東時間下午），是收盤殖利率，不是盤中報價。")}{t("變動以基點（bp）表示，1 bp = 0.01 個百分點。")}</p>
           </>
         )}
 

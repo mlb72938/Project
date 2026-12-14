@@ -1,3 +1,5 @@
+from datetime import date
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -154,3 +156,10 @@ def test_period_and_ytd_change():
     )
     assert analytics.period_change(s, 1) == pytest.approx(0.1)
     assert analytics.ytd_change(s) == pytest.approx(0.21)
+
+
+def test_rate_changes_are_differences():
+    """殖利率曾經是 0%：用差額，不能相除"""
+    s = pd.Series([0.0, 0.0, 0.03], index=[date(2020, 12, 31), date(2021, 1, 4), date(2021, 1, 5)])
+    assert analytics.period_change(s, 1, diff=True) == 0.03
+    assert analytics.ytd_change(s, diff=True) == 0.03
