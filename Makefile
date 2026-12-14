@@ -1,6 +1,7 @@
 # 正式環境（建議在 /opt/finanalyzer）：make up / make status / make deploy TAG=...
 # 開發環境（~/Project）：make dev 一鍵啟動（示範資料），make dev-down 停止
-COMPOSE      := docker compose --profile monitoring
+# 設定過 GitHub 備份（make setup-github-backup）才包含 backup-github 服務
+COMPOSE      := docker compose --profile monitoring $(if $(wildcard .backup-github/repo),--profile backup-github)
 # 開發機可能就是正式 VM：開發用資料庫是獨立的 compose 專案（fin-analyzer-local，5434），
 # 後端 8001、前端 5174，不碰正式環境的 5432／8000／8080。帳密固定為開發用，不讀 .env
 DEV_COMPOSE  := DB_PORT=5434 POSTGRES_USER=finapp POSTGRES_PASSWORD=finapp-dev POSTGRES_DB=finapp \
@@ -21,7 +22,7 @@ VERSION      := $(shell cat version.txt 2>/dev/null || echo dev)
 GIT_SHA      := $(shell git rev-parse --short HEAD 2>/dev/null || echo local)
 
 .PHONY: help up up-core stop logs crawler-logs ps status pull deploy rollback smoke trust-ca \
-        backup restore setup-vm install-runner dev dev-down dev-reset db backend-dev frontend-dev \
+        backup restore setup-github-backup fetch-backup setup-vm install-runner dev dev-down dev-reset db backend-dev frontend-dev \
         crawler-dev seed migrate migration reset-db test test-live loadtest lint check-infra version
 
 help:          ## 列出所有指令
@@ -56,6 +57,10 @@ backup:        ## 立即備份資料庫到 backups/（manual-*.dump，保留 10 
 	BACKUP_UID=$$(id -u) BACKUP_GID=$$(id -g) docker compose run --rm --no-deps -T backup sh /backup/backup.sh manual 10
 restore:       ## 從備份還原（會覆蓋目前資料，先自動備份一次）：make restore FILE=backups/daily-xxx.dump
 	./scripts/restore.sh $(FILE)
+setup-github-backup: ## 設定每日備份加密後上傳到私人 GitHub 倉庫（會要求輸入加密密碼）
+	./scripts/setup-github-backup.sh $(REPO)
+fetch-backup:  ## 從 GitHub 下載並解密備份到 backups/：make fetch-backup [FILE=檔名｜list] [REPO=倉庫網址]
+	REPO="$(REPO)" ./scripts/fetch-backup.sh $(FILE)
 trust-ca:      ## 匯出 Caddy 內建 CA 根憑證（給瀏覽器信任）
 	./scripts/trust-ca.sh
 setup-vm:      ## VM 初次設定：Docker、防火牆、/opt/finanalyzer 與 .env

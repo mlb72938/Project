@@ -92,6 +92,15 @@ groups:
           summary: "找不到資料庫備份指標"
           description: "backup 服務可能沒有啟動，或備份目錄沒有掛載到 node-exporter（backups/metrics）。"
 
+      # 只有設定過 GitHub 備份才有這個指標；值是 GitHub 上最新一份備份的時間
+      - alert: BackupGithubStale
+        expr: time() - finapp_backup_github_last_success_timestamp_seconds > 30 * 3600
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "GitHub 上的備份超過 30 小時沒有更新"
+          description: "GitHub 上最新的備份已經 {{ $value | humanizeDuration }}。檢查 docker compose logs backup-github。"
+
   - name: host
     rules:
       - alert: HostHighCpu

@@ -144,6 +144,8 @@
   "最新的每日備份已經 {value}。檢查 docker compose logs backup 與磁碟空間。": "最新の日次バックアップから {value} 経過しています。docker compose logs backup とディスク容量を確認してください。",
   "找不到資料庫備份指標": "データベースのバックアップ指標が見つかりません",
   "backup 服務可能沒有啟動，或備份目錄沒有掛載到 node-exporter（backups/metrics）。": "backup サービスが起動していないか、バックアップディレクトリが node-exporter にマウントされていない可能性があります（backups/metrics）。",
+  "GitHub 上的備份超過 30 小時沒有更新": "GitHub 上のバックアップが 30 時間以上更新されていません",
+  "GitHub 上最新的備份已經 {value}。檢查 docker compose logs backup-github。": "GitHub 上の最新バックアップから {value} 経過しています。docker compose logs backup-github を確認してください。",
   "VM CPU 使用率過高": "VM の CPU 使用率が高すぎます",
   "CPU 使用率 {value}%，已持續 10 分鐘。": "CPU 使用率 {value}% が 10 分間続いています。",
   "VM 可用記憶體不足 10%": "VM の空きメモリが 10% 未満です",

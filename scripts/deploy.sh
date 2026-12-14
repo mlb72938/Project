@@ -11,6 +11,7 @@ STATE_DIR=".deploy"
 mkdir -p "$STATE_DIR"
 PREV_TAG="$(cat "$STATE_DIR/current" 2>/dev/null || echo "")"
 COMPOSE=(docker compose --profile monitoring)
+[ ! -f .backup-github/repo ] || COMPOSE+=(--profile backup-github)  # 設定過 GitHub 備份才啟動
 
 # 同一時間只允許一個部署（CD 與手動部署同時執行會互相覆蓋，回滾也會錯亂）
 exec 9>"$STATE_DIR/lock"

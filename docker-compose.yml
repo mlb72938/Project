@@ -165,6 +165,21 @@ services:
         condition: service_healthy
     logging: *logging
 
+  # 選用：把每日備份加密後上傳到私人 GitHub 倉庫，保留 7 份。執行 make setup-github-backup 之後才會啟動。
+  # 下載還原：make fetch-backup
+  backup-github:
+    image: alpine/git:v2.56.1   # 內含 git、ssh、gpg
+    profiles: [backup-github]
+    restart: unless-stopped
+    init: true
+    entrypoint: ["sh", "/backup/github.sh"]
+    volumes:
+      - ./deploy/backup:/backup:ro
+      - ./.backup-github:/config:ro
+      - ${BACKUP_DIR:-./backups}:/backups:ro   # 會連到外網的容器只能讀備份，不能刪改
+      - ${BACKUP_DIR:-./backups}/metrics:/backups/metrics
+    logging: *logging
+
   prometheus:
     image: prom/prometheus:v3.17.0
     profiles: [monitoring]
