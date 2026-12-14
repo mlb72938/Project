@@ -1,9 +1,12 @@
 """金融指標計算：報酬、風險、技術指標、相關性。"""
 
+from collections.abc import Iterable
+
 import numpy as np
 import pandas as pd
 
 from app.i18n import tr
+from app.services.classify import stock_market
 
 TRADING_DAYS = 252
 
@@ -285,24 +288,33 @@ def indicator_records(ind: pd.DataFrame) -> list[dict]:
 
 
 # ---------------------------------------------------------------- 多商品
-# 相關性用 5 個交易日（約一週）的報酬。台股收盤比美股早十幾個小時，同一天的消息會落在
-# 不同天的日報酬，用日報酬算，追蹤同一指數的台、美 ETF 相關性只有 0.1 左右
-CORR_DAYS = 5
+# 跨市場的相關性用 5 個交易日（約一週）的報酬。台股收盤比美股早十幾個小時，同一天的消息會
+# 落在不同天的日報酬，用日報酬算，追蹤同一指數的台、美 ETF 相關性只有 0.1 左右
+CROSS_MARKET_CORR_DAYS = 5
 MIN_CORR_BARS = 30  # 共同交易日太少時，5 日報酬幾乎沒有獨立樣本
 
 
-def correlation(prices: pd.DataFrame) -> pd.DataFrame | None:
-    """相關係數矩陣（prices 已對齊共同交易日）；共同交易日不足時回傳 None。
+def correlation_days(symbols: Iterable[str]) -> int:
+    """相關性用幾個交易日的報酬：全部是台股或全部是美股時收盤時間相同，用日報酬；其他用 5 日。
 
-    每天都取一次往前 5 日的報酬（區間重疊），不是每週取一筆，短期間才有足夠的樣本。
+    整張表用同一種算法，才能互相比較；混用也可能讓共變異數矩陣無法求解。
+    """
+    markets = {stock_market(s) for s in symbols}
+    return 1 if markets in ({"TW"}, {"US"}) else CROSS_MARKET_CORR_DAYS
+
+
+def correlation(prices: pd.DataFrame) -> pd.DataFrame | None:
+    """相關係數矩陣（prices 的欄位是商品代號，已對齊共同交易日）；共同交易日不足時回傳 None。
+
+    5 日報酬每天都取一次（區間重疊），不是每週取一筆，短期間才有足夠的樣本。
     """
     if len(prices) < MIN_CORR_BARS:
         return None
-    return prices.pct_change(CORR_DAYS).dropna().corr()
+    return prices.pct_change(correlation_days(prices.columns)).dropna().corr()
 
 
 def annual_covariance(prices: pd.DataFrame) -> np.ndarray:
-    """年化共變異數：各檔的波動用日報酬（和其他頁面一致），彼此的相關性用 5 日報酬。"""
+    """年化共變異數：各檔的波動用日報酬（和其他頁面一致），彼此的相關性見 correlation()。"""
     rets = prices.pct_change().dropna()
     corr = correlation(prices)
     if corr is None:  # 剛上市等歷史太短的商品：退回日報酬

@@ -65,6 +65,7 @@ def compare(payload: CompareIn, db: Session = Depends(get_db)):
         period=payload.period,
         normalized=normalized,
         correlation=corr,
+        correlation_days=analytics.correlation_days(closes),
         metrics=metrics,
     )
 

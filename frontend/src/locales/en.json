@@ -142,6 +142,8 @@
   "請先在觀察清單加入至少兩個商品。": "Add at least two instruments to your watchlist first.",
   "再選一檔就能開始比較。": "Pick one more to start comparing.",
   "累積績效（起點 = 100）": "Cumulative performance (start = 100)",
+  "日報酬相關係數": "Daily return correlation",
+  "所選商品都在同一個市場交易，以每日報酬計算。": "All selected instruments trade in the same market, so daily returns are used.",
   "週報酬相關係數": "Weekly return correlation",
   "以 5 個交易日的報酬計算。台股與美股的交易時間不重疊，用單日報酬會低估相關性。": "Based on 5-trading-day returns. Taiwan and US trading hours don't overlap, so single-day returns understate the correlation.",
   "相關係數": "Correlation",

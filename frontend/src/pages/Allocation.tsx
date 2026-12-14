@@ -4,7 +4,7 @@ import {
   Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis,
 } from "recharts";
 import { api, type OptimizeResult, type StrategyPortfolio, num, pct } from "../api";
-import CorrelationTable from "../components/CorrelationTable";
+import CorrelationTable, { correlationNote, correlationTitle } from "../components/CorrelationTable";
 import { AnimatedNumber, GrowBar, SkeletonBlock, Tabs, useTabParam } from "../components/motion";
 import { t, tk, tn, translated } from "../i18n";
 
@@ -317,11 +317,11 @@ export default function Allocation() {
             )}
             {view === "correlation" && (
               <>
-                <h2>{t("週報酬相關係數")}</h2>
+                <h2>{correlationTitle(data.correlation_days)}</h2>
                 <p className="muted small-text">{t("越接近 1 代表漲跌越同步，分散效果越小；接近 0 或負值的商品搭配起來，較能降低整體波動。")}</p>
                 <CorrelationTable symbols={data.symbols} correlation={data.correlation} />
                 <p className="muted small-text">
-                  {t("以 5 個交易日的報酬計算。台股與美股的交易時間不重疊，用單日報酬會低估相關性。")}
+                  {correlationNote(data.correlation_days)}
                   {t("價格先換算成 {currency}，因此和比較頁的數字可能略有不同。", { currency: data.base_currency })}
                 </p>
               </>

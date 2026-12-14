@@ -9,7 +9,7 @@ import pandas as pd
 from scipy.optimize import minimize
 
 from app.i18n import tk, tr
-from app.services.analytics import TRADING_DAYS, annual_covariance, correlation
+from app.services.analytics import TRADING_DAYS, annual_covariance, correlation, correlation_days
 
 
 class OptimizationError(ValueError):
@@ -226,6 +226,7 @@ def optimize(
             for idx, row in sampled.iterrows()
         ],
         "correlation": {r: {c: float(corr.loc[r, c]) for c in symbols} for r in symbols},
+        "correlation_days": correlation_days(symbols),
     }
 
 
