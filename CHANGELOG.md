@@ -6,6 +6,20 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.10.1](https://github.com/mlb72938/Project/compare/v1.10.0...v1.10.1) (2026-12-14)
+
+
+### 錯誤修正
+
+* noisy ETF flow warnings, stale intraday flows, optimizer error, image updates ([#88](https://github.com/mlb72938/Project/issues/88)) ([8c2271b](https://github.com/mlb72938/Project/commit/8c2271bd00834bd8b4d8dcc196d0b3086ddc4d09))
+
+
+### 建置
+
+* **deps-dev:** Bump ruff from 0.17.6 to 0.17.7 in /backend ([#97](https://github.com/mlb72938/Project/issues/97)) ([8215b47](https://github.com/mlb72938/Project/commit/8215b471485853156208ed02a394a30c8d5e514a))
+* **deps-dev:** Bump vite from 8.4.1 to 8.4.2 in /frontend ([#94](https://github.com/mlb72938/Project/issues/94)) ([2fcc3e3](https://github.com/mlb72938/Project/commit/2fcc3e3371b29da1955efcce08fd462fb77bd832))
+* **deps:** Bump fastapi from 0.165.2 to 0.167.0 in /backend ([#96](https://github.com/mlb72938/Project/issues/96)) ([d81d685](https://github.com/mlb72938/Project/commit/d81d685f11159d622e99e2f7274187266dfa8db0))
+
 ## [1.10.0](https://github.com/mlb72938/Project/compare/v1.9.0...v1.10.0) (2026-12-14)
 
 這一版重新整理各頁的分頁、補齊美國國債的天期，並修正產業新聞漏抓與警告不會消失的問題。
