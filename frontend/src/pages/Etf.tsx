@@ -14,15 +14,20 @@ const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"]
 const QUICK = ["0050.TW", "006208.TW", "00878.TW", "0056.TW", "00679B.TWO", "SPY", "VOO", "QQQ", "VTI", "SCHD"];
 const TOOLTIP_STYLE = { background: "var(--panel)", border: "1px solid var(--border)" };
 
-type View = "compare" | "holdings" | "performance" | "official" | "moves";
+type View = "compare" | "holdings" | "official" | "moves";
 const VIEWS: Array<[View, string]> = [
-  ["compare", tk("比較")],
-  ["holdings", tk("成分股")],
-  ["performance", tk("績效")],
-  ["official", tk("官方資料")],
+  ["compare", tk("費用與績效")],
+  ["holdings", tk("持股比較")],
+  ["official", tk("申贖與張數")],
   ["moves", tk("持股動向")],
 ];
 const VIEW_KEYS = VIEWS.map(([k]) => k);
+type HoldingsView = "overlap" | "table" | "sectors";
+const HOLDINGS_VIEWS: Array<[HoldingsView, string]> = [["overlap", tk("重疊度")], ["table", tk("成分股對照")], ["sectors", tk("產業配置")]];
+const HOLDINGS_KEYS = HOLDINGS_VIEWS.map(([k]) => k);
+type MovesView = "active" | "holders";
+const MOVES_VIEWS: Array<[MovesView, string]> = [["active", tk("主動式 ETF 動向")], ["holders", tk("查詢持有的 ETF")]];
+const MOVES_KEYS = MOVES_VIEWS.map(([k]) => k);
 
 function overlapColor(v: number) {
   const a = Math.min(1, v / 0.6) * 0.75;
@@ -43,6 +48,8 @@ export default function Etf() {
   const [onlyCommon, setOnlyCommon] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [view, setView] = useTabParam(VIEW_KEYS, "compare");
+  const [holdingsView, setHoldingsView] = useTabParam(HOLDINGS_KEYS, "overlap", "view");
+  const [movesView, setMovesView] = useTabParam(MOVES_KEYS, "active", "view");
 
   // 先載入觀察清單中的 ETF 作為預設選擇，再做第一次比較（否則畫面上選取的與比較結果不一致）
   const [ready, setReady] = useState(false);
@@ -196,8 +203,7 @@ export default function Etf() {
                   <>
                     <div className="etf-cards stagger">
                       {data.profiles.map((p, i) => (
-                        <button key={p.symbol} className={`etf-card ${focus === p.symbol ? "active" : ""}`}
-                          style={{ borderTopColor: COLORS[i] }} onClick={() => setFocus(p.symbol)}>
+                        <div key={p.symbol} className="etf-card" style={{ borderTopColor: COLORS[i] }}>
                           <div className="factor-head">
                             <b>{p.symbol}</b>
                             {p.data_source === "demo" && <span className="badge">{t("模擬")}</span>}
@@ -223,12 +229,62 @@ export default function Etf() {
                             {p.family || "—"}
                             {p.tw && ` · ${p.tw.market === "TPEx" ? t("上櫃") : t("上市")}${p.tw.category ? ` · ${etfCategoryLabel(p.tw.category)}` : ""}`}
                           </small>
-                        </button>
+                        </div>
                       ))}
                     </div>
 
                     {insights.length > 0 && <ul className="signals stagger">{insights.map((t) => <li key={t}>{t}</li>)}</ul>}
 
+                    {data.normalized.length === 0 && <p className="muted">{t("這段期間沒有共同的交易日，無法比較績效。")}</p>}
+                    {data.normalized.length > 0 && (
+                      <div className="grid2 side-table">
+                        <div>
+                          <h2>{t("累積績效（起點 = 100）")}</h2>
+                          <div className="chart">
+                            <ResponsiveContainer width="100%" height={300}>
+                              <LineChart data={data.normalized}>
+                                <CartesianGrid stroke="var(--grid)" />
+                                <XAxis dataKey="date" minTickGap={50} tick={{ fontSize: 12 }} />
+                                <YAxis domain={["auto", "auto"]} width={45} tick={{ fontSize: 12 }} />
+                                <Tooltip contentStyle={TOOLTIP_STYLE} />
+                                <Legend />
+                                {data.symbols.map((s, i) => <Line key={s} dataKey={s} stroke={COLORS[i]} dot={false} strokeWidth={2} />)}
+                              </LineChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </div>
+                        <div>
+                          <h2>{t("風險報酬")}</h2>
+                          <div className="table-wrap">
+                            <table>
+                              <thead><tr><th>ETF</th><th className="r">{t("報酬")}</th><th className="r">{t("波動")}</th><th className="r">{t("夏普值")}</th><th className="r">{t("回撤")}</th></tr></thead>
+                              <tbody>
+                                {data.symbols.filter((s) => data.metrics[s]).map((s) => {
+                                  const m = data.metrics[s];
+                                  return (
+                                    <tr key={s}>
+                                      <td>{s}</td>
+                                      <td className={`r ${tone(m.period_return)}`}>{pct(m.period_return, 1)}</td>
+                                      <td className="r">{pct(m.annualized_volatility, 1)}</td>
+                                      <td className="r">{num(m.sharpe_ratio)}</td>
+                                      <td className="r down">{pct(m.max_drawdown, 1)}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+                {view === "holdings" && (
+                  <>
+                    <div className="sub-nav-row">
+                      <Segmented label={tk("持股比較的內容")} options={HOLDINGS_VIEWS} value={holdingsView} onChange={setHoldingsView} />
+                    </div>
+                    {holdingsView === "overlap" && (
                     <div className="grid2">
                       <div>
                         <h2>{t("持股重疊度")}</h2>
@@ -263,6 +319,11 @@ export default function Etf() {
                       </div>
                       <div>
                         <h2>{t("{symbol} 前十大持股", { symbol: focused?.symbol ?? "" })}{focused?.holdings_source === "issuer" && <small className="muted">{t("（完整持股共 {n} 檔，投信公布 {date}）", { n: focused.holdings.length, date: focused.holdings_as_of ?? "" })}</small>}</h2>
+                        {data.profiles.length > 1 && (
+                          <div className="sub-nav-row">
+                            <Segmented label={tk("選擇 ETF")} options={data.symbols.map((x) => [x, x] as [string, string])} value={focused?.symbol ?? ""} onChange={setFocus} />
+                          </div>
+                        )}
                         <div className="panel holdings-list">
                           {focused?.holdings.slice(0, 10).map((h) => (
                             <div key={h.symbol} className="holding-row">
@@ -275,10 +336,8 @@ export default function Etf() {
                         </div>
                       </div>
                     </div>
-                  </>
-                )}
-                {view === "holdings" && (
-                  <>
+                    )}
+                    {holdingsView === "table" && <>
                     <div className="title-row" style={{ marginTop: "1.5rem" }}>
                       <h2 style={{ margin: 0 }}>{t("成分股對照")}</h2>
                       <div className="spacer" />
@@ -334,7 +393,8 @@ export default function Etf() {
                       );
                     })()}
 
-                    {data.sectors.length > 0 && (
+                    </>}
+                    {holdingsView === "sectors" && (data.sectors.length === 0 ? <p className="muted">{t("所選的 ETF 沒有產業配置資料。")}</p> : (
                       <>
                         <h2>{t("產業配置")}</h2>
                         <div className="chart">
@@ -351,53 +411,7 @@ export default function Etf() {
                           </ResponsiveContainer>
                         </div>
                       </>
-                    )}
-                  </>
-                )}
-                {view === "performance" && (
-                  <>
-                    {data.normalized.length === 0 && <p className="muted">{t("這段期間沒有共同的交易日，無法比較績效。")}</p>}
-                    {data.normalized.length > 0 && (
-                      <div className="grid2 wide-left">
-                        <div>
-                          <h2>{t("累積績效（起點 = 100）")}</h2>
-                          <div className="chart">
-                            <ResponsiveContainer width="100%" height={300}>
-                              <LineChart data={data.normalized}>
-                                <CartesianGrid stroke="var(--grid)" />
-                                <XAxis dataKey="date" minTickGap={50} tick={{ fontSize: 12 }} />
-                                <YAxis domain={["auto", "auto"]} width={45} tick={{ fontSize: 12 }} />
-                                <Tooltip contentStyle={TOOLTIP_STYLE} />
-                                <Legend />
-                                {data.symbols.map((s, i) => <Line key={s} dataKey={s} stroke={COLORS[i]} dot={false} strokeWidth={2} />)}
-                              </LineChart>
-                            </ResponsiveContainer>
-                          </div>
-                        </div>
-                        <div>
-                          <h2>{t("風險報酬")}</h2>
-                          <div className="table-wrap">
-                            <table>
-                              <thead><tr><th>ETF</th><th className="r">{t("報酬")}</th><th className="r">{t("波動")}</th><th className="r">{t("夏普值")}</th><th className="r">{t("回撤")}</th></tr></thead>
-                              <tbody>
-                                {data.symbols.filter((s) => data.metrics[s]).map((s) => {
-                                  const m = data.metrics[s];
-                                  return (
-                                    <tr key={s}>
-                                      <td>{s}</td>
-                                      <td className={`r ${tone(m.period_return)}`}>{pct(m.period_return, 1)}</td>
-                                      <td className="r">{pct(m.annualized_volatility, 1)}</td>
-                                      <td className="r">{num(m.sharpe_ratio)}</td>
-                                      <td className="r down">{pct(m.max_drawdown, 1)}</td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                    ))}
                   </>
                 )}
                 {view === "official" && <OfficialData profiles={data.profiles} focus={focus} onFocus={setFocus} />}
@@ -406,6 +420,12 @@ export default function Etf() {
           </>
         )}
         {view === "moves" && (
+          <div className="sub-nav-row">
+            <Segmented label={tk("持股動向的內容")} options={MOVES_VIEWS} value={movesView} onChange={setMovesView} />
+          </div>
+        )}
+        {view === "moves" && movesView === "active" && <ActiveEtfMoves />}
+        {view === "moves" && movesView === "holders" && (
           <>
             <h2>{t("哪些 ETF 持有這檔股票？")}</h2>
             <div className="toolbar">
@@ -443,7 +463,6 @@ export default function Etf() {
                 </>
               )
             )}
-            <ActiveEtfMoves />
           </>
         )}
       </div>

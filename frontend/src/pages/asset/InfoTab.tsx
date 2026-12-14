@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type EtfProfile, type Expectations, type News, num, pct } from "../../api";
 import NewsList from "../../components/NewsList";
-import { GrowBar, Skeleton } from "../../components/motion";
+import { GrowBar, Segmented, Skeleton, useTabParam } from "../../components/motion";
 import { t, tk, translated } from "../../i18n";
 
 const EXP_LABEL: Record<string, string> = translated({
@@ -33,11 +33,14 @@ function fmtExp(key: string, v: unknown): string {
   return String(v);
 }
 
+type View = "news" | "expectations" | "holdings";
+const VIEW_KEYS: View[] = ["news", "expectations", "holdings"];
 
 export default function InfoTab({ symbol, lastClose }: { symbol: string; lastClose: number | null }) {
   const [exp, setExp] = useState<Expectations | null | undefined>(undefined);
   const [news, setNews] = useState<News[] | null>(null);
   const [etf, setEtf] = useState<EtfProfile | null>(null);
+  const [view, setView] = useTabParam(VIEW_KEYS, "news", "view");
 
   useEffect(() => {
     setExp(undefined);
@@ -57,64 +60,69 @@ export default function InfoTab({ symbol, lastClose }: { symbol: string; lastClo
   const target = exp?.data.targetMeanPrice;
   const upside = typeof target === "number" && lastClose ? target / lastClose - 1 : null;
 
+  const options: Array<[View, string]> = [
+    ["news", tk("相關新聞")],
+    ["expectations", tk("分析師預期")],
+    ...(etf ? [["holdings", tk("ETF 成分股")] as [View, string]] : []),
+  ];
+  // 不是 ETF（或還沒確認）時沒有成分股可看
+  const current = view === "holdings" && !etf ? "news" : view;
+
   return (
     <>
-    {etf && (
-      <div className="panel" style={{ marginBottom: "1rem" }}>
-        <div className="factor-head">
-          <h3 style={{ margin: 0 }}>{t("ETF 成分股（前十大，占 {pct}）", { pct: pct(etf.top10_weight, 1) })}</h3>
-          {etf.data_source === "demo" && <span className="badge">{t("模擬")}</span>}
-          <span className="spacer" />
-          <Link to="/etf">{t("與其他 ETF 比較 →")}</Link>
-        </div>
-        <p className="muted small-text">{etf.name} · {etf.family} · {t("內扣費用 {pct}", { pct: pct(etf.expense_ratio, 2) })}</p>
-        <div className="holdings-list" style={{ marginTop: ".5rem" }}>
-          {etf.holdings.map((h) => (
-            <div key={h.symbol} className="holding-row">
-              <Link className="mono" to={`/symbol/${encodeURIComponent(h.symbol)}`}>{h.symbol}</Link>
-              <span className="muted ellipsis">{h.name}</span>
-              <span className="r">{pct(h.weight, 2)}</span>
-              <GrowBar value={h.weight} max={Math.max(...etf.holdings.map((x) => x.weight))} />
+      <div className="title-row" style={{ marginTop: "1rem" }}>
+        <Segmented label={tk("新聞與基本面的內容")} options={options} value={current} onChange={setView} />
+        <div className="spacer" />
+        {current === "news" && <button className="ghost" onClick={crawlNews}>{t("抓取最新新聞")}</button>}
+        {current === "holdings" && <Link to="/etf">{t("與其他 ETF 比較 →")}</Link>}
+      </div>
+      {current === "news" && (news === null ? (
+        <div className="stack">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} height={40} />)}</div>
+      ) : (
+        <NewsList items={news} empty={t("尚無新聞，按「抓取最新新聞」立即爬取。")} />
+      ))}
+      {current === "expectations" && (
+        <>
+          <h2>{t("市場預期（分析師）")}{exp?.data_source === "demo" && <span className="badge">{t("模擬")}</span>}</h2>
+          {exp === undefined ? (
+            <div className="stack">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} height={18} />)}</div>
+          ) : entries.length === 0 ? (
+            <p className="muted">{t("此商品沒有分析師預期資料（ETF、加密貨幣通常沒有）。")}</p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <tbody className="stagger-rows">
+                  {upside != null && (
+                    <tr><th>{t("平均目標價潛在空間")}</th><td className={`r ${upside >= 0 ? "up" : "down"}`}>{(upside * 100).toFixed(1)}%</td></tr>
+                  )}
+                  {entries.map(([k, v]) => (
+                    <tr key={k}><th>{EXP_LABEL[k]}</th><td className="r">{fmtExp(k, v)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          ))}
-        </div>
-      </div>
-    )}
-    <div className="grid2">
-      <div>
-        <h2>{t("市場預期（分析師）")}{exp?.data_source === "demo" && <span className="badge">{t("模擬")}</span>}</h2>
-        {exp === undefined ? (
-          <div className="stack">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} height={18} />)}</div>
-        ) : entries.length === 0 ? (
-          <p className="muted">{t("此商品沒有分析師預期資料（ETF、加密貨幣通常沒有）。")}</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <tbody className="stagger-rows">
-                {upside != null && (
-                  <tr><th>{t("平均目標價潛在空間")}</th><td className={`r ${upside >= 0 ? "up" : "down"}`}>{(upside * 100).toFixed(1)}%</td></tr>
-                )}
-                {entries.map(([k, v]) => (
-                  <tr key={k}><th>{EXP_LABEL[k]}</th><td className="r">{fmtExp(k, v)}</td></tr>
-                ))}
-              </tbody>
-            </table>
+          )}
+        </>
+      )}
+      {current === "holdings" && etf && (
+        <div className="panel">
+          <div className="factor-head">
+            <h3 style={{ margin: 0 }}>{t("ETF 成分股（前十大，占 {pct}）", { pct: pct(etf.top10_weight, 1) })}</h3>
+            {etf.data_source === "demo" && <span className="badge">{t("模擬")}</span>}
           </div>
-        )}
-      </div>
-      <div>
-        <div className="title-row" style={{ margin: "1.5rem 0 .5rem" }}>
-          <h2 style={{ margin: 0 }}>{t("相關新聞")}</h2>
-          <div className="spacer" />
-          <button className="ghost" onClick={crawlNews}>{t("抓取最新新聞")}</button>
+          <p className="muted small-text">{etf.name} · {etf.family} · {t("內扣費用 {pct}", { pct: pct(etf.expense_ratio, 2) })}</p>
+          <div className="holdings-list" style={{ marginTop: ".5rem" }}>
+            {etf.holdings.map((h) => (
+              <div key={h.symbol} className="holding-row">
+                <Link className="mono" to={`/symbol/${encodeURIComponent(h.symbol)}`}>{h.symbol}</Link>
+                <span className="muted ellipsis">{h.name}</span>
+                <span className="r">{pct(h.weight, 2)}</span>
+                <GrowBar value={h.weight} max={Math.max(...etf.holdings.map((x) => x.weight))} />
+              </div>
+            ))}
+          </div>
         </div>
-        {news === null ? (
-          <div className="stack">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} height={40} />)}</div>
-        ) : (
-          <NewsList items={news} empty={t("尚無新聞，按「抓取最新新聞」立即爬取。")} />
-        )}
-      </div>
-    </div>
+      )}
     </>
   );
 }

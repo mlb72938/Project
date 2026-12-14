@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { t } from "../i18n";
 
 export const prefersReducedMotion = () =>
@@ -120,7 +120,8 @@ export function Tabs<T extends string>({
 }
 
 /**
- * 分頁狀態存在網址（?tab=），重新整理或分享連結都會回到同一個分頁。
+ * 分頁狀態存在網址，重新整理或分享連結都會回到同一個分頁：第一層（主題）是 ?tab=，
+ * 第二層（同一主題的不同資料，用 Segmented）是 &view=，換主題時清除。
  * 用 replace 更新網址：按「上一頁」回到上一個頁面，而不是上一個分頁。
  */
 export function useTabParam<T extends string>(keys: readonly T[], fallback: T, param = "tab"): [T, (v: T) => void] {
@@ -132,9 +133,17 @@ export function useTabParam<T extends string>(keys: readonly T[], fallback: T, p
       const next = new URLSearchParams(cur);
       if (v === fallback) next.delete(param);
       else next.set(param, v);
+      if (param === "tab") next.delete("view");
       return next;
     }, { replace: true });
   return [value, set];
+}
+
+/** 分頁合併或改名後，舊網址（書籤、分享的連結）轉到新位置。moved：舊的 tab → 新的查詢字串 */
+export function MovedTabs({ moved, children }: { moved: Record<string, string>; children: ReactNode }) {
+  const [params] = useSearchParams();
+  const to = moved[params.get("tab") ?? ""];
+  return to === undefined ? <>{children}</> : <Navigate to={{ search: to }} replace />;
 }
 
 /** 頁面內的次層切換（比 Tabs 輕量，用在分頁裡再分區）。Tabs 與 Segmented 會自動翻譯標籤（常數用 tk() 標記） */

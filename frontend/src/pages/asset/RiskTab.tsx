@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, type HorizonRisk, type RiskResult, num, pct } from "../../api";
+import { api, type HorizonRisk, type Metrics, type RiskResult, num, pct } from "../../api";
+import MetricCards from "../../components/MetricCards";
 import { Segmented, SkeletonBlock } from "../../components/motion";
 import { t, tk } from "../../i18n";
 
@@ -51,10 +52,16 @@ function bestIndex(rows: HorizonRisk[], key: keyof HorizonRisk, higher: boolean 
 }
 
 /**
- * from：頁面上方所選期間的第一天，走勢圖從這天開始；表格固定列出各期間，不受影響。
- * benchmark：頁面上方輸入的 Beta 基準，空白時由後端依市場選擇。
+ * metrics、from：頁面上方所選期間的指標與第一天，走勢圖從這天開始；表格固定列出各期間，不受影響。
+ * benchmark：查詢成功的 Beta 基準，空白時由後端依市場選擇；onBenchmark：輸入新的基準。
  */
-export default function RiskTab({ symbol, from, benchmark }: { symbol: string; from?: string; benchmark?: string }) {
+export default function RiskTab({ symbol, metrics, from, benchmark, onBenchmark }: {
+  symbol: string;
+  metrics: Metrics | null;
+  from?: string;
+  benchmark?: string;
+  onBenchmark: (symbol: string) => void;
+}) {
   const [data, setData] = useState<RiskResult | null>(null);
   const [error, setError] = useState("");
   const [picked, setChart] = useState<Rolling>("vol");
@@ -69,8 +76,20 @@ export default function RiskTab({ symbol, from, benchmark }: { symbol: string; f
     return () => { stale = true; };
   }, [symbol, benchmark]);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!data) return <SkeletonBlock height={420} />;
+  // 換基準時表格會重新載入，輸入框與指標卡留在外面，不跟著消失
+  const head = (
+    <>
+      <div className="title-row" style={{ marginTop: "1rem" }}>
+        <h2 style={{ margin: 0 }}>{t("所選期間的風險指標")}</h2>
+        <div className="spacer" />
+        <input className="small" placeholder={t("Beta 基準（如 SPY）")} aria-label={t("Beta 基準（如 SPY）")} defaultValue={benchmark}
+          onKeyDown={(e) => e.key === "Enter" && onBenchmark((e.target as HTMLInputElement).value.trim())} />
+      </div>
+      {metrics && <MetricCards m={metrics} group="risk" />}
+    </>
+  );
+  if (error) return <>{head}<p className="error">{error}</p></>;
+  if (!data) return <>{head}<SkeletonBlock height={420} /></>;
 
   // 沒有基準時（例如基準就是商品本身）沒有 Beta 可看，改顯示波動
   const chart = picked === "beta" && !data.benchmark ? "vol" : picked;
@@ -83,6 +102,7 @@ export default function RiskTab({ symbol, from, benchmark }: { symbol: string; f
 
   return (
     <>
+      {head}
       <div className="risk-head">
         {data.rr && (
           <div className="rr-badge" style={{ borderColor: RR_COLOR[data.rr], color: RR_COLOR[data.rr] }}>

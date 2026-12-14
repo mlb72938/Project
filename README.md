@@ -60,7 +60,7 @@
 | 新聞 | 台股、美股、日股（日文）、總經、國際市場新聞；觀察清單中每檔個股的新聞（東證個股抓日文新聞） | Google News RSS、Yahoo Finance RSS |
 | 分析師預期 | 目標價（平均、最高、最低）、評等、預估 EPS、本益比、下次財報日與 EPS 和營收預估 | yfinance |
 
-- **美國國債殖利率**（[app/crawler/treasury.py](backend/app/crawler/treasury.py)）：財政部每個交易日公布一次的收盤值，爬蟲每 3 小時檢查。總覽列出 3 個月、2、5、10、30 年，全部天期在「國債」分頁；變動以基點（bp）表示。
+- **美國國債殖利率**（[app/crawler/treasury.py](backend/app/crawler/treasury.py)）：財政部每個交易日公布一次的收盤值，爬蟲每 3 小時檢查。總覽列出 3 個月、2、5、10、30 年，全部天期在「美國市場」分頁；變動以基點（bp）表示。
 - **新聞情緒**（[app/crawler/sentiment.py](backend/app/crawler/sentiment.py)）：以中、英、日文關鍵字規則計算，範圍 −1 到 1。
   - 長詞優先、不重複計分（「創新高」不會再算一次「新高」）；否定只作用在緊接的詞（「不看好」偏空、「未見衰退」偏多），「不如預期」「不斷上漲」不會被誤判。
   - 英文以字首邊界比對（gain 不會比對到 again）；「大幅」「sharply」等程度副詞加權。
@@ -122,7 +122,7 @@
   - 夏普值 =（日報酬平均 × 252 − 無風險利率）/ 年化波動，全站用同一個定義；Sortino 把分母換成下檔波動（下跌日報酬的平方和除以全部天數）。
   - 「年化報酬」是實際複利的結果（幾何），夏普值用的是算術平均。波動很大的商品（例如三倍槓桿 ETF）可能年化報酬為負、夏普值為正。
 - **風險等級**：用近一年波動概略換算成 RR1–RR5。
-- **基準**：台股自動對 ^TWII，其他對 ^GSPC；可在頁面上方的「Beta 基準」改成其他商品。
+- **基準**：台股自動對 ^TWII，其他對 ^GSPC；可在「風險分析」分頁的「Beta 基準」改成其他商品。
 - **滾動圖表**：滾動年化波動、滾動夏普、滾動 Beta、回撤水下圖；顯示的期間跟著頁面上方的期間按鈕。
 - **Beta 與相關係數**：只比較商品與基準都有交易的日子。只有一邊交易時（例如美股休市的原油期貨、週末的加密貨幣），漲跌併入下一個共同交易日。
 
@@ -158,6 +158,7 @@
 ### 轉場與動畫
 - 換頁時淡入加上滑動，卡片和表格列依序浮現。
 - 數字從 0 跑到目標值，評分儀表和長條會逐漸展開。
+- 分頁分兩層：第一層是主題（網址 `?tab=`），同一主題的不同資料用第二層按鈕切換（`&view=`）。例如市場概況是總覽／美國市場／台股市場／新聞，「美國市場」裡再切換國債殖利率與類股表現。
 - 分頁有滑動指示條；載入中顯示骨架閃爍和頂端進度條。
 - 作業系統設定「減少動態效果」時，所有動畫自動關閉。
 
@@ -287,7 +288,7 @@ backend/
 frontend/
   src/auth.tsx       登入狀態（AuthContext）
   src/i18n.tsx       介面多語（src/locales/en.json、ja.json）；scripts/i18n-check.mjs 建置時檢查漏翻
-  src/pages/         Login / Market / Watchlist / AssetDetail（asset/ 各分頁）/ Compare / Etf / Portfolio /
+  src/pages/         Login / Market（market/ 各分頁）/ Watchlist / AssetDetail（asset/ 各分頁）/ Compare / Etf / Portfolio /
                      Allocation / Activity / System / Settings（登入後才載入，圖表套件不跟著登入頁下載）
 docker-compose.yml   caddy / frontend / backend / crawler / db / backup，監控在 monitoring profile
 .github/workflows/   ci.yml、cd.yml、live-sources.yml

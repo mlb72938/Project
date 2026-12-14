@@ -16,10 +16,10 @@ const TABS: Array<[Tab, string]> = [
   ["technical", tk("技術分析")],
   ["risk", tk("風險分析")],
   ["rating", tk("綜合評價")],
-  ["info", tk("預期與新聞")],
+  ["info", tk("新聞與基本面")],
 ];
-// 台股另有籌碼分頁（三大法人、融資融券）
-const TW_TABS: Array<[Tab, string]> = [...TABS.slice(0, 3), ["chips", tk("籌碼")], TABS[3]];
+// 台股另有籌碼分頁（三大法人、融資融券），和技術分析同樣看市場買賣，所以排在旁邊
+const TW_TABS: Array<[Tab, string]> = [TABS[0], ["chips", tk("籌碼")], ...TABS.slice(1)];
 
 export default function AssetDetail() {
   const { symbol = "" } = useParams();
@@ -52,17 +52,18 @@ export default function AssetDetail() {
         <h1>{symbol}</h1>
         {data?.data_source === "demo" && <span className="badge">{t("模擬資料")}</span>}
         <div className="spacer" />
-        <input className="small" placeholder={t("Beta 基準（如 SPY）")}
-          onKeyDown={(e) => e.key === "Enter" && setBenchmark((e.target as HTMLInputElement).value.trim())} />
         <PeriodPicker value={period} onChange={setPeriod} />
       </div>
       {error && <p className="error">{error}</p>}
-      {data ? <MetricCards m={data.metrics} /> : !error && <SkeletonCards count={10} />}
+      {data ? <MetricCards m={data.metrics} group="key" /> : !error && <SkeletonCards count={6} />}
 
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       <div className="tab-panel" key={tab}>
         {tab === "technical" && (data ? <TechnicalTab data={data} /> : <SkeletonBlock height={360} />)}
-        {tab === "risk" && <RiskTab symbol={symbol} from={data?.series[0]?.date} benchmark={appliedBenchmark} />}
+        {tab === "risk" && (
+          <RiskTab symbol={symbol} metrics={data?.metrics ?? null} from={data?.series[0]?.date}
+            benchmark={appliedBenchmark} onBenchmark={setBenchmark} />
+        )}
         {tab === "rating" && <RatingTab symbol={symbol} />}
         {tab === "chips" && <ChipsPanel symbol={symbol} />}
         {tab === "info" && <InfoTab symbol={symbol} lastClose={data?.metrics.last_close ?? null} />}
