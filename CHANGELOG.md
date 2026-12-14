@@ -6,6 +6,20 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.10.0](https://github.com/mlb72938/Project/compare/v1.9.0...v1.10.0) (2026-12-14)
+
+
+### 新功能
+
+* all 14 US Treasury maturities, with changes in basis points ([#86](https://github.com/mlb72938/Project/issues/86)) ([536eed7](https://github.com/mlb72938/Project/commit/536eed7881d348f2ccfd1b327f2510b22744db81))
+* regroup page tabs by topic ([#87](https://github.com/mlb72938/Project/issues/87)) ([01d32a7](https://github.com/mlb72938/Project/commit/01d32a744388c12987de5cc08a4de3b742870ac4))
+
+
+### 錯誤修正
+
+* industry news skipped topics, missed newer articles and stored repeats ([#83](https://github.com/mlb72938/Project/issues/83)) ([d4bf525](https://github.com/mlb72938/Project/commit/d4bf52576a28a9a0cedeafce1c87471f09a34dbf))
+* resolved alerts stayed on the system status page ([#85](https://github.com/mlb72938/Project/issues/85)) ([fe247d1](https://github.com/mlb72938/Project/commit/fe247d109c2bac1074bc8fb6ceb4d38fdfc36f80))
+
 ## [1.9.0](https://github.com/mlb72938/Project/compare/v1.8.4...v1.9.0) (2026-12-14)
 
 這一版讓個股頁「風險分析」的圖表和表格跟著頁面上方的設定切換，資產配置頁也能看到相關係數。
