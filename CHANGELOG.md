@@ -6,6 +6,13 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.9.0](https://github.com/mlb72938/Project/compare/v1.8.4...v1.9.0) (2026-12-14)
+
+
+### 新功能
+
+* correlation table on the allocation page; risk tab follows the page controls ([#81](https://github.com/mlb72938/Project/issues/81)) ([54408bc](https://github.com/mlb72938/Project/commit/54408bc3c474c9d92a5d7c977f793c1496beb5be))
+
 ## [1.8.4](https://github.com/mlb72938/Project/compare/v1.8.3...v1.8.4) (2026-12-13)
 
 這一版修正個股頁「風險分析」的 Beta：圖表不再出現大段空白，部分商品的 Beta 數字也會改變。
