@@ -26,7 +26,7 @@ jobs:
       DATABASE_URL: sqlite:///./live-test.db
       UV_PYTHON_PREFERENCE: only-system
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.9.5"
