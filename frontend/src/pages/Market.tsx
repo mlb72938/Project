@@ -153,7 +153,7 @@ export default function Market() {
             </div>
             {lastRun && (
               <p className="muted small-text">
-                {t("最近更新：{job}", { job: jobLabel(lastRun.job) })} · {lastRun.status === "success" ? t("成功") : lastRun.status === "failed" ? t("失敗") : t("執行中")} ·
+                {t("最近更新：{job}", { job: jobLabel(lastRun.job) })} · {lastRun.status === "success" ? t("成功") : lastRun.status === "partial" ? t("部分完成") : lastRun.status === "failed" ? t("失敗") : t("執行中")} ·
                 {" "}{fmtDateTime(lastRun.started_at)} · {t("新增 {n} 筆", { n: lastRun.items })}
                 {lastRun.error && ` · ${lastRun.error.slice(0, 120)}`}
               </p>

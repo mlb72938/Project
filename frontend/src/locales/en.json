@@ -98,6 +98,7 @@
   "請求失敗": "Request failed",
   "{text}（HTTP {code}）": "{text} (HTTP {code})",
   "成功": "OK",
+  "部分完成": "Partial",
   "失敗": "Failed",
   "無法連線到伺服器，請確認網路連線後再試": "Cannot reach the server. Check your network connection and try again",
   "{status}：{detail}": "{status}: {detail}",

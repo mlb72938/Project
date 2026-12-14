@@ -485,6 +485,7 @@
   "電動車": "EVs",
   "航運": "Shipping",
   "{host} 暫停中（先前回應 {status}），約 {minutes} 分鐘後恢復": "{host} is paused (it previously returned {status}); resumes in about {minutes} minutes",
+  "未送出（來源暫停中）": "not requested (source paused)",
   "{host} 回應 {status}，暫停 {minutes} 分鐘": "{host} returned {status}; pausing for {minutes} minutes",
   "上市法人買賣超只有 {n} 檔（正常約 1,300 檔），未寫入": "Listed-stock institutional trading has only {n} rows (normally about 1,300); not saved",
   "沒有名稱": "Missing name",

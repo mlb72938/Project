@@ -15,6 +15,7 @@ const DATASET_LABEL: Record<string, string> = translated({
 });
 const RUN_STATUS: Record<string, [string, string]> = {
   success: [tk("成功"), "good"],
+  partial: [tk("部分完成"), "warn"],
   failed: [tk("失敗"), "bad"],
   running: [tk("執行中"), "idle"],
 };
@@ -151,7 +152,7 @@ export default function System() {
                           </td>
                           <td>{ago(j.last_run)}</td>
                           <td>{ago(j.last_success)}</td>
-                          <td className="muted small-text">{j.error || "—"}</td>
+                          <td className="muted small-text wrap-text">{j.error || "—"}</td>
                         </tr>
                       ))}
                     </tbody>

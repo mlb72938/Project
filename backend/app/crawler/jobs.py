@@ -1,6 +1,7 @@
 """爬蟲工作：每個工作都會寫一筆 CrawlRun 方便觀察執行狀況。"""
 
 import logging
+import unicodedata
 from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -21,7 +22,7 @@ from app.crawler import (
     twse,
 )
 from app.errors import describe
-from app.i18n import DEFAULT, tk, use_lang
+from app.i18n import DEFAULT, tk, tr, use_lang
 from app.models import (
     Asset,
     CrawlRun,
@@ -55,6 +56,14 @@ INDUSTRY_TOPICS = [
 ]
 
 
+class PartialCrawl(Exception):
+    """只完成一部分：已抓到的資料照常保留，訊息列出沒完成的項目與原因"""
+
+    def __init__(self, items: int, message: str):
+        super().__init__(message)
+        self.items = items
+
+
 def _run(db: Session, job: str, fn: Callable[[], int]) -> CrawlRun:
     run = CrawlRun(job=job, started_at=datetime.now(UTC))
     db.add(run)
@@ -63,6 +72,10 @@ def _run(db: Session, job: str, fn: Callable[[], int]) -> CrawlRun:
         with use_lang(DEFAULT):  # 存檔的訊息一律中文，顯示時再依語言翻譯
             run.items = fn()
         run.status = "success"
+    except PartialCrawl as exc:
+        db.rollback()
+        logger.warning("爬蟲工作 %s 部分完成：%s", job, exc)
+        run.items, run.status, run.error = exc.items, "partial", str(exc)[:2000]
     except Exception as exc:
         db.rollback()
         logger.exception("爬蟲工作 %s 失敗", job)
@@ -71,6 +84,45 @@ def _run(db: Session, job: str, fn: Callable[[], int]) -> CrawlRun:
     run.finished_at = datetime.now(UTC)
     db.commit()
     return run
+
+
+def _utc(t: datetime) -> datetime:
+    """SQLite 讀回來的時間沒有時區"""
+    return t if t.tzinfo else t.replace(tzinfo=UTC)
+
+
+def _title_key(title: str) -> str:
+    """比對標題用：忽略全形半形、大小寫與空白的差異"""
+    return "".join(unicodedata.normalize("NFKC", title).casefold().split())
+
+
+# 產業新聞的標題規則：同主題在這段時間內的相同標題視為轉載（與搜尋範圍 when:7d 相同）；
+# 太短的標題沒有內容，多半是網站或分類名稱（例如「iKnow」「媒體新聞」）
+SAME_TITLE_DAYS = timedelta(days=7)
+MIN_TITLE_CHARS = 6
+
+
+def drop_repeated_titles(db: Session, items: list[dict], category: str, tag: str) -> list[dict]:
+    """去掉沒有內容的標題，以及同主題已經有的標題（不同媒體轉載、同一篇有多個網址）"""
+    now = datetime.now(UTC)
+    seen: dict[str, list[datetime]] = {}
+    for title, published in db.execute(
+        select(NewsArticle.title, NewsArticle.published_at).where(
+            NewsArticle.category == category, NewsArticle.tag == tag
+        )
+    ):
+        seen.setdefault(_title_key(title), []).append(_utc(published or now))
+    out = []
+    for it in items:
+        key, published = _title_key(it["title"]), _utc(it.get("published_at") or now)
+        if len(key) < MIN_TITLE_CHARS or key == _title_key(it["source"]):
+            continue
+        times = seen.setdefault(key, [])
+        if any(abs(published - t) <= SAME_TITLE_DAYS for t in times):
+            continue
+        times.append(published)
+        out.append(it)
+    return out
 
 
 def save_articles(db: Session, items: list[dict], category: str, tag: str) -> int:
@@ -100,30 +152,83 @@ def save_articles(db: Session, items: list[dict], category: str, tag: str) -> in
     return added
 
 
-def _crawl_queries(db: Session, category: str, queries: list[tuple[str, str, str]]) -> int:
+Query = tuple[str, str, str]  # 標籤、搜尋詞、語言
+
+
+def _crawl_queries(
+    queries: list[Query], save: Callable[[str, list[dict]], int], limit: int = 30
+) -> int:
+    """逐一查詢並存檔。有查詢沒完成時拋出例外，訊息依序列出「標籤：原因」（missed_tags 會讀回來）"""
     total, errors = 0, []
+    limited = False
     for tag, q, lang in queries:
+        if limited:  # 主機已暫停，其餘查詢不送出
+            errors.append(f"{tag}：{tr('未送出（來源暫停中）')}")
+            continue
         try:
-            total += save_articles(
-                db, feeds.fetch_feed(feeds.google_news_url(q, lang)), category, tag
-            )
+            total += save(tag, feeds.fetch_feed(feeds.google_news_url(q, lang), limit=limit))
         except feeds.RateLimited as exc:
             errors.append(f"{tag}：{exc}")
-            break  # 主機已暫停，其餘查詢也不送出
+            limited = True
         except Exception as exc:
             errors.append(f"{tag}：{describe(exc)}")
-    if errors and total == 0:
-        raise RuntimeError("；".join(errors))
-    return total
+    if not errors:
+        return total
+    message = "；".join(errors)
+    if len(errors) == len(queries):
+        raise RuntimeError(message)
+    raise PartialCrawl(total, message)
+
+
+def missed_tags(run: CrawlRun | None) -> set[str]:
+    """上一輪沒完成的標籤：從 _crawl_queries 寫下的「標籤：原因；標籤：原因」讀回"""
+    if run is None or run.status not in ("partial", "failed"):
+        return set()
+    return {seg.split("：", 1)[0] for seg in run.error.split("；") if "：" in seg}
+
+
+def _last_run(db: Session, job: str) -> CrawlRun | None:
+    return db.scalar(
+        select(CrawlRun)
+        .where(CrawlRun.job == job, CrawlRun.status != "running")
+        .order_by(CrawlRun.id.desc())
+        .limit(1)
+    )
+
+
+def _missed_first(queries: list[Query], missed: set[str]) -> list[Query]:
+    """上一輪漏掉的排前面：順序固定時，被限流總是漏掉排在最後的幾個"""
+    return sorted(queries, key=lambda q: q[0] not in missed)
 
 
 def crawl_market_news(db: Session) -> CrawlRun:
-    return _run(db, "market_news", lambda: _crawl_queries(db, "market", MARKET_QUERIES))
+    queries = _missed_first(MARKET_QUERIES, missed_tags(_last_run(db, "market_news")))
+    return _run(
+        db,
+        "market_news",
+        lambda: _crawl_queries(queries, lambda tag, items: save_articles(db, items, "market", tag)),
+    )
+
+
+INDUSTRY_NEWS_HOURS = 2  # 產業新聞變化較慢，每 2 小時一次（減少 Google News 429）
+# Google News 依相關性排序，較新的文章可能排在後面；一次最多回傳 100 筆，全部處理
+INDUSTRY_LIMIT = 100
 
 
 def crawl_industry_news(db: Session) -> CrawlRun:
-    queries = [(tag, q, "zh") for tag, q in INDUSTRY_TOPICS]
-    return _run(db, "industry_news", lambda: _crawl_queries(db, "industry", queries))
+    queries: list[Query] = [(tag, q, "zh") for tag, q in INDUSTRY_TOPICS]
+    last = _last_run(db, "industry_news")
+    missed = missed_tags(last)
+    queries = _missed_first(queries, missed)
+    if last and last.status == "partial":
+        age = datetime.now(UTC) - _utc(last.started_at)
+        if age < timedelta(hours=INDUSTRY_NEWS_HOURS):  # 其他主題剛更新過，只補漏掉的
+            queries = [q for q in queries if q[0] in missed] or queries
+
+    def save(tag: str, items: list[dict]) -> int:
+        return save_articles(db, drop_repeated_titles(db, items, "industry", tag), "industry", tag)
+
+    return _run(db, "industry_news", lambda: _crawl_queries(queries, save, INDUSTRY_LIMIT))
 
 
 def crawl_symbol_news(db: Session, symbol: str, name: str = "") -> CrawlRun:
@@ -445,7 +550,7 @@ def run_all(db: Session) -> list[CrawlRun]:
     if due(db, "tw_dividends", 12, after_close=True):
         runs.append(refresh_tw_dividends(db))
     runs += [refresh_market_overview(db), refresh_watched_prices(db), crawl_market_news(db)]
-    if due(db, "industry_news", 2):  # 產業新聞變化較慢，每 2 小時一次（減少 Google News 429）
+    if due(db, "industry_news", INDUSTRY_NEWS_HOURS):
         runs.append(crawl_industry_news(db))
     runs.append(refresh_etf_profiles(db))
     if due(db, "etf_holdings", 12, after_close=True):
