@@ -746,7 +746,10 @@ export const api = {
     request<Expectations>(`/api/market/expectations/${encodeURIComponent(symbol)}`),
   crawl: (symbol?: string) => request<{ status: string }>(`/api/market/crawl${qs({ symbol })}`, { method: "POST" }),
   crawlRuns: () => request<CrawlRun[]>("/api/market/crawl-runs"),
-  risk: (symbol: string) => request<RiskResult>(`/api/analysis/${encodeURIComponent(symbol)}/risk`),
+  risk: (symbol: string, benchmark?: string) =>
+    request<RiskResult>(
+      `/api/analysis/${encodeURIComponent(symbol)}/risk` + (benchmark ? `?benchmark=${encodeURIComponent(benchmark)}` : ""),
+    ),
   rating: (symbol: string) => request<RatingResult>(`/api/analysis/${encodeURIComponent(symbol)}/rating`),
   optimize: (symbols: string[], period: string, max_weight: number) =>
     request<OptimizeResult>("/api/portfolio/optimize", json("POST", { symbols, period, max_weight })),

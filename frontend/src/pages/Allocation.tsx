@@ -4,6 +4,7 @@ import {
   Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis,
 } from "recharts";
 import { api, type OptimizeResult, type StrategyPortfolio, num, pct } from "../api";
+import CorrelationTable from "../components/CorrelationTable";
 import { AnimatedNumber, GrowBar, SkeletonBlock, Tabs, useTabParam } from "../components/motion";
 import { t, tk, tn, translated } from "../i18n";
 
@@ -26,10 +27,11 @@ const STRAT_DESC: Record<string, string> = translated({
 });
 const PERIODS = [["1y", tk("1 年")], ["2y", tk("2 年")], ["3y", tk("3 年")], ["5y", tk("5 年")]] as const;
 
-type View = "strategies" | "weights" | "backtest";
+type View = "strategies" | "weights" | "correlation" | "backtest";
 const VIEWS: Array<[View, string]> = [
   ["strategies", tk("策略比較")],
   ["weights", tk("權重與調整")],
+  ["correlation", tk("相關係數")],
   ["backtest", tk("回測與診斷")],
 ];
 const VIEW_KEYS = VIEWS.map(([k]) => k);
@@ -308,6 +310,17 @@ export default function Allocation() {
                     </tbody>
                   </table>
                 </div>
+              </>
+            )}
+            {view === "correlation" && (
+              <>
+                <h2>{t("週報酬相關係數")}</h2>
+                <p className="muted small-text">{t("越接近 1 代表漲跌越同步，分散效果越小；接近 0 或負值的商品搭配起來，較能降低整體波動。")}</p>
+                <CorrelationTable symbols={data.symbols} correlation={data.correlation} />
+                <p className="muted small-text">
+                  {t("以 5 個交易日的報酬計算。台股與美股的交易時間不重疊，用單日報酬會低估相關性。")}
+                  {t("價格先換算成 {currency}，因此和比較頁的數字可能略有不同。", { currency: data.base_currency })}
+                </p>
               </>
             )}
             {view === "backtest" && (

@@ -50,21 +50,32 @@ function bestIndex(rows: HorizonRisk[], key: keyof HorizonRisk, higher: boolean 
   return idx;
 }
 
-export default function RiskTab({ symbol }: { symbol: string }) {
+/**
+ * from：頁面上方所選期間的第一天，走勢圖從這天開始；表格固定列出各期間，不受影響。
+ * benchmark：頁面上方輸入的 Beta 基準，空白時由後端依市場選擇。
+ */
+export default function RiskTab({ symbol, from, benchmark }: { symbol: string; from?: string; benchmark?: string }) {
   const [data, setData] = useState<RiskResult | null>(null);
   const [error, setError] = useState("");
-  const [chart, setChart] = useState<Rolling>("vol");
+  const [picked, setChart] = useState<Rolling>("vol");
 
   useEffect(() => {
+    let stale = false;
     setData(null);
     setError("");
-    api.risk(symbol).then(setData).catch((e) => setError(e.message));
-  }, [symbol]);
+    api.risk(symbol, benchmark || undefined)
+      .then((d) => !stale && setData(d))
+      .catch((e) => !stale && setError(e.message));
+    return () => { stale = true; };
+  }, [symbol, benchmark]);
 
   if (error) return <p className="error">{error}</p>;
   if (!data) return <SkeletonBlock height={420} />;
 
-  const rolling = data.rolling.map((p) => ({
+  // 沒有基準時（例如基準就是商品本身）沒有 Beta 可看，改顯示波動
+  const chart = picked === "beta" && !data.benchmark ? "vol" : picked;
+
+  const rolling = data.rolling.filter((p) => !from || p.date >= from).map((p) => ({
     ...p,
     vol: p.vol != null ? p.vol * 100 : null,
     drawdown: p.drawdown != null ? p.drawdown * 100 : null,

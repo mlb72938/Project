@@ -1,16 +1,11 @@
 import { useEffect, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type Asset, type CompareResult, type Period, num, pct, tone } from "../api";
+import CorrelationTable from "../components/CorrelationTable";
 import PeriodPicker from "../components/PeriodPicker";
 import { t } from "../i18n";
 
 const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)", "var(--c7)", "var(--c8)"];
-
-function corrColor(v: number) {
-  // 正相關偏藍、負相關偏橘
-  const a = Math.min(Math.abs(v), 1) * 0.75;
-  return v >= 0 ? `rgba(59,130,246,${a})` : `rgba(249,115,22,${a})`;
-}
 
 export default function Compare() {
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -82,25 +77,7 @@ export default function Compare() {
             <div>
               <h2>{t("週報酬相關係數")}</h2>
               <p className="muted small-text">{t("以 5 個交易日的報酬計算。台股與美股的交易時間不重疊，用單日報酬會低估相關性。")}</p>
-              <div className="table-wrap">
-                <table className="corr">
-                  <thead>
-                    <tr><th></th>{data.symbols.map((s) => <th key={s}>{s}</th>)}</tr>
-                  </thead>
-                  <tbody>
-                    {data.symbols.map((r) => (
-                      <tr key={r}>
-                        <th>{r}</th>
-                        {data.symbols.map((c) => {
-                          const v = data.correlation[r]?.[c];
-                          // 共同交易日不足時沒有數值，不要顯示成 0（會被看成「完全不相關」）
-                          return v == null ? <td key={c}>—</td> : <td key={c} style={{ background: corrColor(v) }}>{v.toFixed(2)}</td>;
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <CorrelationTable symbols={data.symbols} correlation={data.correlation} />
             </div>
             <div>
               <h2>{t("風險報酬指標")}</h2>
