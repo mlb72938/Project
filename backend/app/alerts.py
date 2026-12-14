@@ -39,6 +39,8 @@ ALERT_TEXTS = [
     tk("最新的每日備份已經 {value}。檢查 docker compose logs backup 與磁碟空間。"),
     tk("找不到資料庫備份指標"),
     tk("backup 服務可能沒有啟動，或備份目錄沒有掛載到 node-exporter（backups/metrics）。"),
+    tk("GitHub 上的備份超過 30 小時沒有更新"),
+    tk("GitHub 上最新的備份已經 {value}。檢查 docker compose logs backup-github。"),
     tk("VM CPU 使用率過高"),
     tk("CPU 使用率 {value}%，已持續 10 分鐘。"),
     tk("VM 可用記憶體不足 10%"),

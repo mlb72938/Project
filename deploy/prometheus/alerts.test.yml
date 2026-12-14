@@ -89,6 +89,27 @@ tests:
       - eval_time: 3h
         alertname: BackupMissing
         exp_alerts: []
+      # 沒有設定 GitHub 備份時沒有指標，不會告警
+      - eval_time: 27h
+        alertname: BackupGithubStale
+        exp_alerts: []
+
+  # GitHub 備份：30 小時後觸發，再等 15 分鐘
+  - interval: 1m
+    input_series:
+      - series: 'finapp_backup_github_last_success_timestamp_seconds{job="node", instance="node-exporter:9100"}'
+        values: "0x1900"
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: BackupGithubStale
+        exp_alerts: []
+      - eval_time: 31h
+        alertname: BackupGithubStale
+        exp_alerts:
+          - exp_labels: { severity: warning, job: node, instance: "node-exporter:9100" }
+            exp_annotations:
+              summary: "GitHub 上的備份超過 30 小時沒有更新"
+              description: "GitHub 上最新的備份已經 1d 7h 0m 0s。檢查 docker compose logs backup-github。"
 
   - interval: 1m
     input_series:

@@ -24,6 +24,7 @@ Thumbs.db
 *.db
 .deploy/
 backups/
+.backup-github/
 caddy-root.crt
 
 # 高壓測試報告

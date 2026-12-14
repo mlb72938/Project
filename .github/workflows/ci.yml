@@ -80,7 +80,7 @@ jobs:
       - name: Compose files
         run: |
           docker compose config -q
-          docker compose --profile monitoring config -q
+          docker compose --profile monitoring --profile backup-github config -q
       - name: Image versions (same as docker-compose.yml and caddy/Dockerfile)
         run: |
           prom="$(sed -n 's/^ *image: \(prom\/prometheus:[^ ]*\).*/\1/p' docker-compose.yml)"
@@ -108,7 +108,7 @@ jobs:
       - name: Grafana dashboards are valid JSON
         run: for f in deploy/grafana/dashboards/*.json; do jq empty "$f"; done
       - name: Shell scripts
-        run: shellcheck scripts/*.sh
+        run: shellcheck scripts/*.sh deploy/backup/*.sh
       - name: Workflow files (actionlint + shellcheck)
         # workflow 檔有錯時 GitHub 不會執行任何 job（曾讓 CD 停擺 12 天而沒被發現），在 PR 就擋下來
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
@@ -185,6 +185,31 @@ jobs:
           done
           docker compose logs backup
           exit 1
+      - name: GitHub backup round trip (local repository instead of GitHub)
+        run: |
+          mkdir .backup-github
+          echo /remote.git > .backup-github/repo
+          echo ci-backup-passphrase > .backup-github/passphrase
+          touch .backup-github/id_ed25519
+          upload() { docker compose run --rm --no-deps -T -v "$PWD/ci-remote.git:/remote.git" "$@"; }
+          upload --entrypoint git backup-github init -q --bare -b main /remote.git
+          upload backup-github once
+          # 同一份不重複上傳；超過保留份數時刪掉舊的
+          upload backup-github once | grep 'GitHub 上已有'
+          sleep 1
+          BACKUP_UID="$(id -u)" BACKUP_GID="$(id -g)" \
+            docker compose run --rm --no-deps -T backup sh /backup/backup.sh daily 3
+          upload -e BACKUP_GITHUB_KEEP=1 backup-github once
+          sudo chown -R "$(id -u):$(id -g)" ci-remote.git
+          export REPO="file://$PWD/ci-remote.git"
+          test "$(./scripts/fetch-backup.sh list | wc -l)" = 1
+          # 下載解密後和原檔相同；上傳的檔案不是明文的 pg_dump
+          ./scripts/fetch-backup.sh
+          newest="$(basename "$(find backups -maxdepth 1 -name 'daily-*.dump' | sort | tail -n 1)")"
+          cmp "backups/$newest" "backups/github-$newest"
+          test "$(git -C ci-remote.git show "main:$newest.gpg" | head -c 5 | tr -d '\0')" != PGDMP
+          grep -q finapp_backup_github_last_success_timestamp_seconds backups/metrics/backup_github.prom
+          rm -rf .backup-github ci-remote.git
       - name: Restore drill (backup → change data → restore)
         run: |
           B=https://localhost

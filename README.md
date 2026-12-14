@@ -292,7 +292,8 @@ frontend/
   src/i18n.tsx       介面多語（src/locales/en.json、ja.json）；scripts/i18n-check.mjs 建置時檢查漏翻
   src/pages/         Login / Market（market/ 各分頁）/ Watchlist / AssetDetail（asset/ 各分頁）/ Compare / Etf / Portfolio /
                      Allocation / Activity / System / Settings（登入後才載入，圖表套件不跟著登入頁下載）
-docker-compose.yml   caddy / frontend / backend / crawler / db / backup，監控在 monitoring profile
+docker-compose.yml   caddy / frontend / backend / crawler / db / backup，監控在 monitoring profile，
+                     上傳 GitHub 備份在 backup-github profile
 .github/workflows/   ci.yml、cd.yml、live-sources.yml
 loadtest/            Locust 高壓測試
 ```
@@ -309,6 +310,7 @@ loadtest/            Locust 高壓測試
 | crawler | 爬蟲排程（新聞、市場概況、ETF 成分股） | — |
 | db | PostgreSQL 16 | 僅 127.0.0.1:5432 |
 | backup | 每日 `pg_dump` 備份到 `backups/`（保留 14 份），寫出備份指標 | — |
+| backup-github | 選用：把每日備份加密後上傳到私人 GitHub 倉庫（`backup-github` profile，設定後才啟動） | — |
 | prometheus / alertmanager / grafana / node-exporter / postgres-exporter | 監控與告警（`monitoring` profile） | Grafana 經 Caddy 的 `/grafana/` |
 
 ### 1. 初次設定（一次）
@@ -389,13 +391,13 @@ Caddy 使用官方映像加上 DuckDNS 模組（[caddy/Dockerfile](caddy/Dockerf
   - 後端 `/metrics`：每條路由的請求數、延遲分布、5xx，以及爬蟲距上次成功的時間、失敗次數、使用者數、DB 狀態。
   - Caddy、主機（CPU、記憶體、磁碟）、PostgreSQL。
 - **Grafana**：自動載入「FinAnalyzer 服務監控」儀表板，4 組共 23 個圖表（含資料驗證問題、距上次備份、備份大小與份數）。
-- **13 條告警規則**（[deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml)）：
+- **14 條告警規則**（[deploy/prometheus/alerts.yml](deploy/prometheus/alerts.yml)）：
   - 可用性：後端停止、其他監控目標斷線、資料庫斷線
   - API：5xx 比例 > 5%、p95 延遲 > 2 秒
   - 爬蟲：超過 3 小時沒有成功、24 小時內失敗 ≥ 6 次、資料驗證失敗（`finapp_data_quality_issues_24h`）
   - 美國國債殖利率與台股的每日工作不適用「3 小時沒有成功」告警。台股的每日工作（證券、ETF 官方資料、類股指數、籌碼、除權息、持股張數）在收盤後 17:30 與 20:30 各更新一次；每週的評分回測也不適用這個告警。
   - 主機：CPU > 90%、記憶體 < 10%、磁碟 < 10%
-  - 備份：超過 26 小時沒有成功備份（`BackupStale`）、找不到備份指標（`BackupMissing`）
+  - 備份：超過 26 小時沒有成功備份（`BackupStale`）、找不到備份指標（`BackupMissing`）、GitHub 上的備份超過 30 小時沒有更新（`BackupGithubStale`，有設定才適用）
 - **設定檔更新**：Prometheus、Alertmanager、Caddy 的設定以目錄掛載，`scripts/deploy.sh` 部署成功後重新載入，並檢查 Prometheus 載入的告警規則數與 `alerts.yml` 一致。
   - 以前掛載單一檔案，部署時 `git checkout` 換掉檔案後，容器仍看到舊檔：正式環境的告警規則停在 10 條，`DataQualityErrors` 與備份告警都沒有生效。
   - Caddy 重新載入時透過 [deploy/caddy/env.sh](deploy/caddy/env.sh) 帶入 `DEFAULT_SNI`，與啟動時一致（少了它，用 IP 連線會出現 TLS 錯誤）。
@@ -408,7 +410,7 @@ Caddy 使用官方映像加上 DuckDNS 模組（[caddy/Dockerfile](caddy/Dockerf
 
 - **每日備份**：`backup` 服務（與 db 同版本的 `postgres:16-alpine`）每 10 分鐘檢查一次，最新的每日備份超過 24 小時就執行 `pg_dump`。容器重啟或 VM 關機後會自動補上。
   - 檔案在部署目錄的 `backups/daily-<UTC 時間>.dump`（壓縮的 custom 格式），寫入後以 `pg_restore --list` 驗證可讀，保留 14 份。
-  - 檔案權限 600，擁有者是部署使用者，可直接複製到其他機器保存（建議定期複製到 VM 以外的地方）。
+  - 檔案權限 600，擁有者是部署使用者，可直接複製到其他機器保存。要自動存一份到 VM 以外的地方，見下方「GitHub 備份」。
   - 指標經 node-exporter textfile collector 輸出：`finapp_backup_last_success_timestamp_seconds`、`finapp_backup_size_bytes`、`finapp_backup_files`。
 - **部署前備份**：`scripts/deploy.sh` 在部署前先備份一次（`predeploy-*`，保留 5 份），新版本的 migration 出問題時可以還原。備份失敗就不部署；緊急時可用 `SKIP_BACKUP=1` 略過。
 - **手動備份**：`make backup`（`manual-*`，保留 10 份）。
@@ -416,6 +418,15 @@ Caddy 使用官方映像加上 DuckDNS 模組（[caddy/Dockerfile](caddy/Dockerf
   - 會要求輸入 `restore` 確認，接著先另外備份目前的資料（`prerestore-*`），停止 backend 與 crawler，以單一交易執行 `pg_restore --clean`（失敗時資料庫維持原狀），再啟動服務。
   - 舊備份會在 backend 啟動時自動套用 migration，升級到目前的資料表結構。
   - CI 的冒煙測試每次都會演練一次：備份 → 新增帳號 → 還原 → 確認還原前的帳號可登入、之後新增的帳號已消失。
+- **GitHub 備份（選用）**：每天自動把最新的每日備份加密（GPG，AES-256），上傳到私人倉庫，只保留最近 7 份。VM 整台壞掉時可以從那裡抓回來。
+  1. 建立私人倉庫：`gh repo create finanalyzer-backup --private`。備份含帳號、Email、密碼雜湊與持倉，設定時會檢查，公開倉庫不能用。
+  2. 在部署目錄執行 `make setup-github-backup`，輸入加密密碼（至少 16 個字元），會立即上傳第一份。需要 `gh` 已登入。
+  3. **把加密密碼另外存在 VM 以外的地方**，例如密碼管理器。遺失後備份無法解開。
+  - 下載：`make fetch-backup` 抓最新一份並解密到 `backups/github-*.dump`，再用 `make restore` 還原。`FILE=list` 列出現有檔案，`FILE=<檔名>` 指定其中一份。
+  - 新機器：先完成「初次設定」，再執行 `gh auth login && gh auth setup-git`，然後 `make fetch-backup REPO=https://github.com/<帳號>/finanalyzer-backup.git`，依提示輸入加密密碼。
+  - 設定存在 `.backup-github/`（只有部署使用者可讀、不進版控）。上傳用的 deploy key 只能存取這個倉庫。換密碼：刪除 `.backup-github/passphrase` 後重新設定，之前上傳的檔案仍要用舊密碼解開。
+  - 停用：`docker compose rm -sf backup-github`，再刪除 `.backup-github/` 與 `backups/metrics/backup_github.prom`。
+  - `.env` 不在備份內，新機器會產生新的；還原後所有人需要重新登入。
 - 環境變數（`.env`，選填）：`BACKUP_DIR`（預設 `./backups`）、`BACKUP_KEEP`（14）、`BACKUP_INTERVAL_HOURS`（24）。
 
 ### 6. 版本號
@@ -442,6 +453,7 @@ make smoke         # 經 HTTPS 冒煙測試
 make check-infra   # 用官方映像驗證 compose、Caddy、Prometheus、Alertmanager 設定
 make test / make lint
 make backup        # 立即備份資料庫；make restore FILE=backups/xxx.dump 還原（會先確認並自動備份）
+make setup-github-backup  # 設定每天上傳加密備份到私人 GitHub 倉庫；make fetch-backup 下載並解密
 make test-live     # 連線到 TWSE、TPEx、各投信的契約測試（也會在每個交易日晚上由 live-sources.yml 執行）
 make loadtest HOST=http://127.0.0.1:8765 USERS=100 SPAWN=10 DURATION=10m   # 高壓測試，見下方
 ```
