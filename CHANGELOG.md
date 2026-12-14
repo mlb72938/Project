@@ -6,6 +6,34 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.10.1](https://github.com/mlb72938/Project/compare/v1.10.0...v1.10.1) (2026-12-14)
+
+這一版修正 ETF 申贖盤中顯示前一天數字的問題，減少重複的資料警告，並更新相依套件。
+
+- **ETF 申贖不再把前一天的數字當成今天的**：盤中官方資料的日期已經換成今天，部分 ETF 的單位數與增減卻還是前一個交易日的內容，申贖排行與 ETF 卡片會照樣顯示。例如 0050 在 12-14 中午顯示淨申購 10.9 萬張，收盤後的正確數字是 3.05 萬張。
+  - 現在 17:30 前內容和前一天完全相同時先不記錄，收盤後再更新。
+- **資料警告變少**：系統狀態頁的「官方增減與單位數差額不符」以前每天有 15～20 檔，大多是正常情形。
+  - 海外、債券與槓桿 ETF 的增減晚一天公布，不再警告。
+  - 內容相同的警告，24 小時內只記一次。
+- **資產配置的錯誤說明**：選到價格完全沒有變動的商品時，會列出是哪幾檔並請你移除。以前只顯示英文的「Singular matrix」。
+- **活動紀錄頁**：快速切換篩選或換頁時，不再顯示較晚回來的舊結果。
+- **自動檢查更新**：Dependabot 的範圍加入 Caddy 與監控元件的映像。PostgreSQL 除外，因為主要版本升級要先搬移資料。
+- **相依套件**：後端 FastAPI 0.167.0、ruff 0.17.7，前端 Vite 8.4.2。
+
+**升級注意**：沒有資料庫遷移，也不需要修改 `.env`。Caddy 映像改了名稱，升級後第一次部署會重新建置，約多 3 分鐘；Caddy 的版本沒有改變（2.8.4）。
+
+
+### 錯誤修正
+
+* noisy ETF flow warnings, stale intraday flows, optimizer error, image updates ([#88](https://github.com/mlb72938/Project/issues/88)) ([8c2271b](https://github.com/mlb72938/Project/commit/8c2271bd00834bd8b4d8dcc196d0b3086ddc4d09))
+
+
+### 建置
+
+* **deps-dev:** Bump ruff from 0.17.6 to 0.17.7 in /backend ([#97](https://github.com/mlb72938/Project/issues/97)) ([8215b47](https://github.com/mlb72938/Project/commit/8215b471485853156208ed02a394a30c8d5e514a))
+* **deps-dev:** Bump vite from 8.4.1 to 8.4.2 in /frontend ([#94](https://github.com/mlb72938/Project/issues/94)) ([2fcc3e3](https://github.com/mlb72938/Project/commit/2fcc3e3371b29da1955efcce08fd462fb77bd832))
+* **deps:** Bump fastapi from 0.165.2 to 0.167.0 in /backend ([#96](https://github.com/mlb72938/Project/issues/96)) ([d81d685](https://github.com/mlb72938/Project/commit/d81d685f11159d622e99e2f7274187266dfa8db0))
+
 ## [1.10.0](https://github.com/mlb72938/Project/compare/v1.9.0...v1.10.0) (2026-12-14)
 
 這一版重新整理各頁的分頁、補齊美國國債的天期，並修正產業新聞漏抓與警告不會消失的問題。
