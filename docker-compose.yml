@@ -166,7 +166,7 @@ services:
     logging: *logging
 
   prometheus:
-    image: prom/prometheus:v2.55.1
+    image: prom/prometheus:v3.17.0
     profiles: [monitoring]
     restart: unless-stopped
     command:
