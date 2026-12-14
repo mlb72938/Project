@@ -44,6 +44,7 @@
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		-Server
+		-Via
 	}
 
 	# 監控儀表板（monitoring profile 啟動時才有）
