@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
 from app.config import get_settings
-from app.crawler import holdings, market, tw_dividends
+from app.crawler import holdings, market, treasury, tw_dividends
 from app.crawler.holdings.base import Line, Snapshot
 from app.database import SessionLocal
 from app.models import (
@@ -226,6 +226,7 @@ def main() -> None:
         user = _user(db)
         _portfolio(db, user)
         market.refresh_overview(db)
+        treasury.refresh(db)
         _tw_market(db)
         _news_and_ops(db)
     print(f"示範資料就緒：帳號 {USERNAME}，密碼 {PASSWORD}")

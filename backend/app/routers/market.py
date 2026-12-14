@@ -2,7 +2,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, s
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.crawler import jobs, market
+from app.crawler import jobs, market, treasury
 from app.database import SessionLocal, get_db
 from app.errors import describe
 from app.i18n import tk, tr
@@ -68,12 +68,12 @@ def _highlights(rows: dict[str, MarketIndicator], spread: float | None, senti: f
 def overview(db: Session = Depends(get_db)):
     rows = {r.symbol: r for r in db.scalars(select(MarketIndicator))}
     order = {c: i for i, c in enumerate(CATEGORY_ORDER)}
-    sym_order = {s: i for i, (s, _, _) in enumerate(market.INSTRUMENTS)}
+    sym_order = {s: i for i, (s, *_) in enumerate([*market.INSTRUMENTS, *treasury.MATURITIES])}
     indicators = sorted(
         rows.values(), key=lambda r: (order.get(r.category, 99), sym_order.get(r.symbol, 99))
     )
-    tnx, irx = rows.get("^TNX"), rows.get("^IRX")
-    spread = round(tnx.last - irx.last, 3) if tnx and irx else None
+    y10, m3 = rows.get("UST10Y"), rows.get("UST3M")
+    spread = round(y10.last - m3.last, 3) if y10 and m3 else None
     recent = select(NewsArticle.sentiment).order_by(NewsArticle.id.desc()).limit(200).subquery()
     senti = db.scalar(select(func.avg(recent.c.sentiment)))
     senti = round(float(senti), 3) if senti is not None else None

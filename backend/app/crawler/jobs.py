@@ -16,6 +16,7 @@ from app.crawler import (
     holdings,
     market,
     sentiment,
+    treasury,
     tw_chips,
     tw_dividends,
     tw_market,
@@ -365,6 +366,10 @@ def refresh_market_overview(db: Session) -> CrawlRun:
     return _run(db, "market_overview", lambda: market.refresh_overview(db))
 
 
+def refresh_treasury_yields(db: Session) -> CrawlRun:
+    return _run(db, "treasury_yields", lambda: treasury.refresh(db))
+
+
 def _news_cutoff() -> datetime:
     return datetime.now(UTC) - timedelta(days=get_settings().news_retention_days)
 
@@ -549,6 +554,8 @@ def run_all(db: Session) -> list[CrawlRun]:
         runs.append(refresh_tw_chips(db))
     if due(db, "tw_dividends", 12, after_close=True):
         runs.append(refresh_tw_dividends(db))
+    if due(db, "treasury_yields", 3):  # 每個交易日只公布一次
+        runs.append(refresh_treasury_yields(db))
     runs += [refresh_market_overview(db), refresh_watched_prices(db), crawl_market_news(db)]
     if due(db, "industry_news", INDUSTRY_NEWS_HOURS):
         runs.append(crawl_industry_news(db))

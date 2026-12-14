@@ -57,6 +57,7 @@ def test_jobs_dedupe_and_api(client, fake_rss):
         assert run.status == "success" and run.items == 2  # 4 個查詢回傳相同 URL → 去重
         assert jobs.crawl_market_news(db).items == 0
         assert jobs.refresh_market_overview(db).status == "success"
+        assert jobs.refresh_treasury_yields(db).status == "success"
 
     news = client.get("/api/market/news?category=market").json()
     assert len(news) == 2

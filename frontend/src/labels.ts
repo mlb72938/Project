@@ -3,6 +3,7 @@ import { getLang, t, tk, translated } from "./i18n";
 /** 爬蟲工作的名稱（系統狀態、市場概況共用） */
 const JOB_LABEL: Record<string, string> = translated({
   market_overview: tk("市場概況"),
+  treasury_yields: tk("美國國債殖利率"),
   watched_prices: tk("觀察清單與持倉行情"),
   market_news: tk("市場新聞"),
   industry_news: tk("產業新聞"),

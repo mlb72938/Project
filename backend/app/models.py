@@ -185,6 +185,7 @@ class MarketIndicator(Base):
     name: Mapped[str] = mapped_column(String(100))
     category: Mapped[str] = mapped_column(String(20), index=True)
     last: Mapped[float] = mapped_column(Float)
+    # 漲跌幅（0.01 = 1%）；category 為 rate 時是差額，單位為百分點（0.01 = 1 個基點）
     change_1d: Mapped[float | None] = mapped_column(Float, nullable=True)
     change_1w: Mapped[float | None] = mapped_column(Float, nullable=True)
     change_1m: Mapped[float | None] = mapped_column(Float, nullable=True)

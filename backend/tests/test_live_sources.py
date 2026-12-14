@@ -10,7 +10,16 @@ from datetime import UTC, date, datetime
 import pytest
 
 from app.config import get_settings
-from app.crawler import holdings, http, tw_chips, tw_dividends, tw_market, twse, validate
+from app.crawler import (
+    holdings,
+    http,
+    treasury,
+    tw_chips,
+    tw_dividends,
+    tw_market,
+    twse,
+    validate,
+)
 from app.crawler.holdings import adapters
 from app.database import SessionLocal
 from app.models import Asset, DataQualityIssue, TwEtfInfo
@@ -89,6 +98,13 @@ def test_dividend_sources(real_mode):
     tpex_rows = tw_dividends.parse_tpex(http.get_json(tw_dividends.URL_TPEX))
     assert twse_rows and tpex_rows  # 預告表幾乎每天都有資料
     assert all(r["kind"] in ("息", "權", "權息") for r in twse_rows + tpex_rows)
+
+
+def test_treasury_yield_curve(real_mode):
+    frame = treasury.fetch(TODAY)
+    last = frame.ffill().iloc[-1]
+    assert (TODAY - frame.index[-1]).days <= 7
+    assert last.notna().all() and last.between(-2, 25).all()  # 14 個天期都有資料
 
 
 def test_industry_index_latest(real_mode):

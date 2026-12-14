@@ -344,17 +344,22 @@ def portfolio_risk(
     return ann_vol, sharpe
 
 
-def period_change(close: pd.Series, days: int) -> float | None:
+def _change(last: float, base: float, diff: bool) -> float:
+    """漲跌幅；diff=True 時是差額（利率用，基期可能是 0%，不能相除）"""
+    return round(float(last - base), 4) if diff else float(last / base - 1)
+
+
+def period_change(close: pd.Series, days: int, diff: bool = False) -> float | None:
     if len(close) <= days:
         return None
-    return float(close.iloc[-1] / close.iloc[-1 - days] - 1)
+    return _change(close.iloc[-1], close.iloc[-1 - days], diff)
 
 
-def ytd_change(close: pd.Series) -> float | None:
+def ytd_change(close: pd.Series, diff: bool = False) -> float | None:
     if close.empty:
         return None
     last_date = pd.Timestamp(close.index[-1])
     prior = close[[pd.Timestamp(d).year < last_date.year for d in close.index]]
     if prior.empty:
         return None
-    return float(close.iloc[-1] / prior.iloc[-1] - 1)
+    return _change(close.iloc[-1], prior.iloc[-1], diff)

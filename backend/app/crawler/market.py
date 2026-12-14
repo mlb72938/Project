@@ -5,6 +5,7 @@ import logging
 from datetime import UTC, datetime
 
 import numpy as np
+import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -17,7 +18,7 @@ from app.services.market_data import fetch_history
 
 logger = logging.getLogger(__name__)
 
-# (symbol, 名稱, 類別)
+# (symbol, 名稱, 類別)。美國國債殖利率另外由 treasury.py 抓財政部的資料
 INSTRUMENTS: list[tuple[str, str, str]] = [
     ("^GSPC", "S&P 500", "index"),
     ("^IXIC", tk("那斯達克"), "index"),
@@ -26,10 +27,6 @@ INSTRUMENTS: list[tuple[str, str, str]] = [
     ("^TWII", tk("台灣加權"), "index"),
     ("^N225", tk("日經 225"), "index"),
     ("^HSI", tk("恆生指數"), "index"),
-    ("^IRX", tk("美債 3 個月殖利率"), "rate"),
-    ("^FVX", tk("美債 5 年殖利率"), "rate"),
-    ("^TNX", tk("美債 10 年殖利率"), "rate"),
-    ("^TYX", tk("美債 30 年殖利率"), "rate"),
     ("^VIX", tk("VIX 恐慌指數"), "volatility"),
     ("GC=F", tk("黃金"), "commodity"),
     ("CL=F", tk("WTI 原油"), "commodity"),
@@ -54,6 +51,32 @@ INSTRUMENTS: list[tuple[str, str, str]] = [
 ]
 
 
+def save_indicator(
+    db: Session,
+    symbol: str,
+    name: str,
+    category: str,
+    close: pd.Series,
+    source: str,
+    now: datetime,
+) -> None:
+    row = db.scalar(select(MarketIndicator).where(MarketIndicator.symbol == symbol))
+    if row is None:
+        row = MarketIndicator(symbol=symbol)
+        db.add(row)
+    row.name, row.category = name, category
+    row.last = float(close.iloc[-1])
+    diff = category == "rate"  # 利率的變動用差額（百分點），其他用漲跌幅
+    row.change_1d = analytics.period_change(close, 1, diff)
+    row.change_1w = analytics.period_change(close, 5, diff)
+    row.change_1m = analytics.period_change(close, 21, diff)
+    row.change_3m = analytics.period_change(close, 63, diff)
+    row.change_ytd = analytics.ytd_change(close, diff)
+    row.spark = [round(float(v), 4) for v in close.tail(30)]
+    row.data_source = source
+    row.updated_at = now
+
+
 def refresh_overview(db: Session) -> int:
     count = 0
     now = datetime.now(UTC)
@@ -66,20 +89,7 @@ def refresh_overview(db: Session) -> int:
         close = res.frame["close"].astype(float)
         if close.empty:
             continue
-        row = db.scalar(select(MarketIndicator).where(MarketIndicator.symbol == symbol))
-        if row is None:
-            row = MarketIndicator(symbol=symbol)
-            db.add(row)
-        row.name, row.category = name, category
-        row.last = float(close.iloc[-1])
-        row.change_1d = analytics.period_change(close, 1)
-        row.change_1w = analytics.period_change(close, 5)
-        row.change_1m = analytics.period_change(close, 21)
-        row.change_3m = analytics.period_change(close, 63)
-        row.change_ytd = analytics.ytd_change(close)
-        row.spark = [round(float(v), 4) for v in close.tail(30)]
-        row.data_source = res.source
-        row.updated_at = now
+        save_indicator(db, symbol, name, category, close, res.source, now)
         count += 1
     db.commit()
     return count
