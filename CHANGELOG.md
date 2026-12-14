@@ -6,6 +6,39 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.11.0](https://github.com/mlb72938/Project/compare/v1.10.1...v1.11.0) (2026-12-14)
+
+這一版讓同一個市場的商品改用每日報酬計算相關性，並升級 HTTPS 伺服器與監控元件。
+
+- **相關性依市場選擇算法**：比較分析與資產配置的標題會標示目前用的是「日報酬」或「週報酬」。
+  - 所選商品全部是台股，或全部是美股（都含 ETF 與指數）：改用每日報酬。
+  - 其他組合，例如台股加美股、含加密貨幣或期貨：維持 5 個交易日的報酬，因為收盤時間不同，用每日報酬會低估相關性。
+  - 數字會小幅改變：近 1 年的相關係數平均差 0.05，變化最大的是 00679B 與 2412（0.29 → 0.10）。
+  - 投資組合的波動、夏普值與最佳化權重用同一個算法，只持有單一市場時也會小幅改變。
+- **HTTPS 伺服器 Caddy 2.8 → 2.11**：DuckDNS 外掛同時升級到 0.5.0。內建 CA 的根憑證不變，已信任的裝置不必重新匯入。
+- **監控元件升級**：Prometheus 3.17、Grafana 13.4、Alertmanager 0.35、node-exporter 1.13、postgres-exporter 0.21。原有的監控資料、告警規則與儀表板都沿用。
+
+**升級注意**：沒有資料庫遷移，也不需要修改 `.env`。
+
+- 升級後第一次部署會重新建置 Caddy 映像，約需 3～5 分鐘。
+- Grafana 13 會轉換既有的資料庫，之後無法直接退回 11。升級前請先備份 `grafana_data` 磁碟區。
+- 部署失敗時的自動退回只包含前後端，不包含 Caddy 與監控元件。
+- 使用 DuckDNS 正式憑證（`TLS_MODE=duckdns`）時請留意：新版只用模擬的 DuckDNS 與測試用憑證伺服器驗證過，尚未用真的帳號測試。
+
+
+### 新功能
+
+* daily-return correlation when all assets trade in one market ([#100](https://github.com/mlb72938/Project/issues/100)) ([5d5282f](https://github.com/mlb72938/Project/commit/5d5282f81a798b67afebf456e7071daf995b549c))
+
+
+### 建置
+
+* Caddy 2.11.9 with the DuckDNS module v0.5.0 ([#99](https://github.com/mlb72938/Project/issues/99)) ([ada79fd](https://github.com/mlb72938/Project/commit/ada79fd3285d69097e31122c4b008d673cec80bb))
+* **deps:** Bump actions/checkout from 4 to 7 ([#91](https://github.com/mlb72938/Project/issues/91)) ([8388671](https://github.com/mlb72938/Project/commit/83886710650b1d5ad31b9a42d395c54e14f99316))
+* **deps:** Bump grafana/grafana from 11.3.0 to 13.4.0 ([#93](https://github.com/mlb72938/Project/issues/93)) ([489dc35](https://github.com/mlb72938/Project/commit/489dc3533a7627d6651a029eadf4da4fab75e677))
+* **deps:** Bump prom/prometheus from v2.55.1 to v3.17.0 ([#95](https://github.com/mlb72938/Project/issues/95)) ([a98c516](https://github.com/mlb72938/Project/commit/a98c516e4eb043fcbfcaa653f57a0f5e93919da1))
+* **deps:** Bump the monitoring group with 3 updates ([#92](https://github.com/mlb72938/Project/issues/92)) ([1d5991e](https://github.com/mlb72938/Project/commit/1d5991e2a178c2339e0ffc3202475ae60230c0ea))
+
 ## [1.10.1](https://github.com/mlb72938/Project/compare/v1.10.0...v1.10.1) (2026-12-14)
 
 這一版修正 ETF 申贖盤中顯示前一天數字的問題，減少重複的資料警告，並更新相依套件。
