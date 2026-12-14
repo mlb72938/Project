@@ -109,45 +109,73 @@ def test_compare_correlation():
 
 
 def _lagged_markets(n=800):
-    """兩個追蹤同一個因子的市場：TW 隔天才反應 US 當天的消息（收盤時間不同）"""
+    """兩個追蹤同一個因子的市場：台股隔天才反應美股當天的消息（收盤時間不同）"""
     rng = np.random.default_rng(3)
     news = rng.normal(0.0005, 0.01, n + 1)
     noise = rng.normal(0, 0.002, (2, n))
     us = _series(100 * np.cumprod(1 + news[1:] + noise[0]))
     tw = _series(50 * np.cumprod(1 + news[:-1] + noise[1]))
-    return {"TW": tw, "US": us}
+    return {"0050.TW": tw, "SPY": us}
 
 
 def test_correlation_across_trading_hours():
     closes = _lagged_markets()
-    daily = pd.DataFrame(closes).pct_change().corr().loc["TW", "US"]
+    daily = pd.DataFrame(closes).pct_change().corr().loc["0050.TW", "SPY"]
     assert abs(daily) < 0.15  # 日報酬看起來完全不相關
     _, corr = analytics.compare(closes)
-    assert corr["TW"]["US"] > 0.7
-    assert corr["TW"]["TW"] == 1.0
+    assert corr["0050.TW"]["SPY"] > 0.7
+    assert corr["0050.TW"]["0050.TW"] == 1.0
 
 
 def test_portfolio_volatility_across_trading_hours():
     closes = _lagged_markets()
     vols = {s: analytics.compute_metrics(c)["annualized_volatility"] for s, c in closes.items()}
-    vol, _ = analytics.portfolio_risk(closes, {"TW": 0.5, "US": 0.5})
+    vol, _ = analytics.portfolio_risk(closes, {"0050.TW": 0.5, "SPY": 0.5})
     average = sum(vols.values()) / 2
     assert 0.92 * average < vol < average  # 幾乎是同一個標的，分散效果有限
     # 只持有一檔時，和個股頁的波動一致
-    only, _ = analytics.portfolio_risk(closes, {"US": 1.0})
-    assert only == pytest.approx(vols["US"])
+    only, _ = analytics.portfolio_risk(closes, {"SPY": 1.0})
+    assert only == pytest.approx(vols["SPY"])
 
 
 def test_correlation_with_short_or_flat_history():
     short = {s: c.head(20) for s, c in _lagged_markets().items()}
     records, corr = analytics.compare(short)
     assert len(records) == 20 and corr == {}  # 畫面顯示「—」，不是 0
-    assert analytics.portfolio_risk(short, {"TW": 0.5, "US": 0.5})[0] > 0
+    assert analytics.portfolio_risk(short, {"0050.TW": 0.5, "SPY": 0.5})[0] > 0
     # 價格完全不動的商品沒有相關係數，也不能讓組合波動變成 NaN
-    flat = {**_lagged_markets(), "CASH": _series(np.full(800, 10.0))}
+    flat = {**_lagged_markets(), "00865B.TW": _series(np.full(800, 10.0))}
     _, corr = analytics.compare(flat)
-    assert corr["CASH"] == {} and set(corr["US"]) == {"TW", "US"}
-    assert analytics.portfolio_risk(flat, {"CASH": 0.5, "US": 0.5})[0] > 0
+    assert corr["00865B.TW"] == {} and set(corr["SPY"]) == {"0050.TW", "SPY"}
+    assert analytics.portfolio_risk(flat, {"00865B.TW": 0.5, "SPY": 0.5})[0] > 0
+
+
+@pytest.mark.parametrize(
+    ("symbols", "days"),
+    [
+        (["2330.TW", "00679B.TWO", "^TWII"], 1),
+        (["SPY", "BRK-B", "^GSPC"], 1),
+        (["2330.TW", "SPY"], 5),
+        (["SPY", "BTC-USD"], 5),  # 加密貨幣全天交易，日線的截止時間和美股不同
+        (["SPY", "CL=F"], 5),
+        (["^GSPC", "^N225"], 5),
+        (["7203.T", "6758.T"], 5),
+    ],
+)
+def test_correlation_days(symbols, days):
+    assert analytics.correlation_days(symbols) == days
+
+
+def test_correlation_in_one_market_uses_daily_returns():
+    tw, us = _lagged_markets().values()
+    for a, b in (("0050.TW", "2330.TW"), ("SPY", "QQQ")):
+        closes = {a: tw, b: us}
+        daily = pd.DataFrame(closes).pct_change().dropna()
+        _, corr = analytics.compare(closes)
+        assert corr[a][b] == pytest.approx(daily.corr().loc[a, b], abs=1e-4)
+        # 組合波動就是日報酬的波動，沒有混用兩種期間
+        vol, _ = analytics.portfolio_risk(closes, {a: 0.5, b: 0.5})
+        assert vol == pytest.approx(daily.mean(axis=1).std() * np.sqrt(252))
 
 
 def test_period_and_ytd_change():

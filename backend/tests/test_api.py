@@ -66,6 +66,7 @@ def test_compare(client):
     assert r.status_code == 200
     data = r.json()
     assert data["correlation"]["SPY"]["SPY"] == 1.0
+    assert data["correlation_days"] == 1  # 都是美股：用日報酬
     assert data["normalized"][0]["SPY"] == 100
 
 

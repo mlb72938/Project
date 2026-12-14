@@ -180,9 +180,10 @@ def test_optimizer_max_weight_and_advice():
 
 
 def test_optimizer_keeps_daily_volatility_per_asset():
-    """相關性改用 5 日報酬，但單一資產的波動要和個股頁（日報酬）一致"""
-    closes = _universe()
+    """跨市場的相關性用 5 日報酬，但單一資產的波動要和個股頁（日報酬）一致"""
+    closes = {f"{s}.T": c for s, c in _universe().items()}
     res = optimizer.optimize(closes, None, rf=0.0)
+    assert res["correlation_days"] == 5
     for a in res["assets"]:
         daily = closes[a["symbol"]].pct_change().std() * np.sqrt(252)
         assert a["vol"] == pytest.approx(daily)
@@ -248,6 +249,7 @@ def test_api_risk_rating_optimize(client):
     assert set(body["symbols"]) == {"AAPL", "MSFT", "TLT"}
     assert body["portfolios"][0]["key"] == "current" and body["advice"]
     assert body["total_value"] > 0 and len(body["backtest"]) > 100
+    assert body["correlation_days"] == 1  # 都是美股：用日報酬
     # 也可以指定任意商品（不必持有）
     o2 = client.post("/api/portfolio/optimize", json={"symbols": ["SPY", "GLD"], "period": "1y"})
     assert o2.status_code == 200 and "current" not in {p["key"] for p in o2.json()["portfolios"]}

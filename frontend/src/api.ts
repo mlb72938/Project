@@ -102,6 +102,8 @@ export interface CompareResult {
   period: Period;
   normalized: Array<Record<string, number | string>>;
   correlation: Record<string, Record<string, number>>;
+  /** 用幾個交易日的報酬計算：1（全部是台股或全部是美股）或 5 */
+  correlation_days: number;
   metrics: Record<string, Metrics>;
 }
 
@@ -402,6 +404,8 @@ export interface OptimizeResult {
   portfolios: StrategyPortfolio[];
   backtest: Array<Record<string, number | string>>;
   correlation: Record<string, Record<string, number>>;
+  /** 用幾個交易日的報酬計算：1（全部是台股或全部是美股）或 5 */
+  correlation_days: number;
   advice: string[];
 }
 

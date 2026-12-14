@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type Asset, type CompareResult, type Period, num, pct, tone } from "../api";
-import CorrelationTable from "../components/CorrelationTable";
+import CorrelationTable, { correlationNote, correlationTitle } from "../components/CorrelationTable";
 import PeriodPicker from "../components/PeriodPicker";
 import { t } from "../i18n";
 
@@ -75,8 +75,8 @@ export default function Compare() {
           </div>
           <div className="grid2">
             <div>
-              <h2>{t("週報酬相關係數")}</h2>
-              <p className="muted small-text">{t("以 5 個交易日的報酬計算。台股與美股的交易時間不重疊，用單日報酬會低估相關性。")}</p>
+              <h2>{correlationTitle(data.correlation_days)}</h2>
+              <p className="muted small-text">{correlationNote(data.correlation_days)}</p>
               <CorrelationTable symbols={data.symbols} correlation={data.correlation} />
             </div>
             <div>

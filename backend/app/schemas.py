@@ -173,6 +173,7 @@ class CompareOut(BaseModel):
     period: str
     normalized: list[dict]
     correlation: dict[str, dict[str, float]]
+    correlation_days: int  # 用幾個交易日的報酬計算：1 或 5
     metrics: dict[str, Metrics]
 
 
@@ -500,6 +501,7 @@ class OptimizeOut(BaseModel):
     portfolios: list[PortfolioPoint]
     backtest: list[dict]
     correlation: dict[str, dict[str, float]]
+    correlation_days: int  # 用幾個交易日的報酬計算：1 或 5
     advice: list[str]
 
 

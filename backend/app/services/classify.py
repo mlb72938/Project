@@ -25,6 +25,12 @@ INSTRUMENT_TYPES = {
 TW_CODE = re.compile(r"^\d{4,6}[A-Z]?$")
 TW_SYMBOL = re.compile(r"^(\d{4,6}[A-Z]?)\.(TW|TWO)$")
 
+# 與美股同時段交易的指數；其他 ^ 開頭的代號（^N225、^KS11…）是別的市場
+US_INDEXES = {"^GSPC", "^DJI", "^IXIC", "^NDX", "^SOX", "^RUT", "^VIX"}
+TW_INDEXES = {"^TWII", "^TWOII"}
+# 美股代號沒有市場字尾，股別用一、兩個字母（BRK-B）；其他市場是 7203.T、0700.HK 這種格式
+US_SYMBOL = re.compile(r"^[A-Z]+(-[A-Z]{1,2})?$")
+
 # 台股 ETF 代號最後一個字母的慣例（第二階段會改用 TWSE 官方「基金類型」覆寫）
 TW_ETF_SUFFIX = {
     "A": "主動式",
@@ -53,6 +59,16 @@ def candidates(symbol: str) -> list[str]:
 def tw_code(symbol: str) -> str | None:
     m = TW_SYMBOL.match(symbol.upper())
     return m.group(1) if m else None
+
+
+def stock_market(symbol: str) -> str | None:
+    """台股回傳 "TW"、美股回傳 "US"（含 ETF 與指數），其他市場與加密貨幣、匯率、期貨回傳 None。"""
+    s = symbol.upper()
+    if s in TW_INDEXES or TW_SYMBOL.match(s) or TW_CODE.match(s):
+        return "TW"
+    if s in US_INDEXES or US_SYMBOL.match(s):
+        return "US"
+    return None
 
 
 def rule_type(symbol: str) -> str | None:
