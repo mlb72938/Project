@@ -210,7 +210,7 @@ services:
     logging: *logging
 
   grafana:
-    image: grafana/grafana:11.3.0
+    image: grafana/grafana:13.4.0
     profiles: [monitoring]
     restart: unless-stopped
     environment:
