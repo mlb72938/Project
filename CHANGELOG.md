@@ -6,6 +6,22 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.11.0](https://github.com/mlb72938/Project/compare/v1.10.1...v1.11.0) (2026-12-14)
+
+
+### 新功能
+
+* daily-return correlation when all assets trade in one market ([#100](https://github.com/mlb72938/Project/issues/100)) ([5d5282f](https://github.com/mlb72938/Project/commit/5d5282f81a798b67afebf456e7071daf995b549c))
+
+
+### 建置
+
+* Caddy 2.11.9 with the DuckDNS module v0.5.0 ([#99](https://github.com/mlb72938/Project/issues/99)) ([ada79fd](https://github.com/mlb72938/Project/commit/ada79fd3285d69097e31122c4b008d673cec80bb))
+* **deps:** Bump actions/checkout from 4 to 7 ([#91](https://github.com/mlb72938/Project/issues/91)) ([8388671](https://github.com/mlb72938/Project/commit/83886710650b1d5ad31b9a42d395c54e14f99316))
+* **deps:** Bump grafana/grafana from 11.3.0 to 13.4.0 ([#93](https://github.com/mlb72938/Project/issues/93)) ([489dc35](https://github.com/mlb72938/Project/commit/489dc3533a7627d6651a029eadf4da4fab75e677))
+* **deps:** Bump prom/prometheus from v2.55.1 to v3.17.0 ([#95](https://github.com/mlb72938/Project/issues/95)) ([a98c516](https://github.com/mlb72938/Project/commit/a98c516e4eb043fcbfcaa653f57a0f5e93919da1))
+* **deps:** Bump the monitoring group with 3 updates ([#92](https://github.com/mlb72938/Project/issues/92)) ([1d5991e](https://github.com/mlb72938/Project/commit/1d5991e2a178c2339e0ffc3202475ae60230c0ea))
+
 ## [1.10.1](https://github.com/mlb72938/Project/compare/v1.10.0...v1.10.1) (2026-12-14)
 
 這一版修正 ETF 申贖盤中顯示前一天數字的問題，減少重複的資料警告，並更新相依套件。
