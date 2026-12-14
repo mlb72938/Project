@@ -188,6 +188,15 @@ def test_optimizer_keeps_daily_volatility_per_asset():
         assert a["vol"] == pytest.approx(daily)
 
 
+def test_optimizer_names_assets_without_price_changes():
+    """價格完全不變的商品波動為 0，以前會回傳英文的 Singular matrix"""
+    closes = {"A": _close(253, seed=5), "B": _close(253, seed=6)}
+    flat = closes["A"] * 0 + 50
+    with pytest.raises(optimizer.OptimizationError, match="FLAT, HALTED 在這段期間的價格沒有變動"):
+        optimizer.optimize({**closes, "FLAT": flat, "HALTED": flat * 2}, None, rf=0.0)
+    assert optimizer.optimize(closes, None, rf=0.0)["symbols"] == ["A", "B"]
+
+
 def test_optimizer_errors():
     with pytest.raises(optimizer.OptimizationError):
         optimizer.optimize({"A": _close()}, None, 0.0)

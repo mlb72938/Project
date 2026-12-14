@@ -7,8 +7,19 @@ updates:
     directory: /frontend
     schedule: { interval: weekly }
   - package-ecosystem: docker
-    directories: [/backend, /frontend]
+    directories: [/backend, /frontend, /caddy]
     schedule: { interval: monthly }
+  # docker-compose.yml 的監控映像。CI 與 Makefile 從 docker-compose.yml 讀取同樣的版本
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: monthly }
+    ignore:
+      - dependency-name: postgres # 主要版本要先匯出、再匯入資料才能升級；小版本由 16-alpine 標籤跟上
+      - dependency-name: fin-analyzer-caddy # 本機建置的映像，版本在 caddy/Dockerfile
+    groups:
+      monitoring: # 小版本合併成一個 PR；主要版本可能要改設定，各自一個
+        patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }

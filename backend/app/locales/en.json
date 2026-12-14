@@ -89,6 +89,7 @@
   "{label}：{reason}": "{label}: {reason}",
   "；": "; ",
   "指定的選項": "the allowed options",
+  "{symbols} 在這段期間的價格沒有變動，無法估計風險，請移除後再計算": "The price of {symbols} did not change in this period, so its risk can't be estimated. Remove it and try again.",
   "至少需要 2 檔商品": "At least 2 instruments are required",
   "共同交易日不足 60 天，無法估計共變異數": "Fewer than 60 common trading days; the covariance cannot be estimated",
   "股票": "a stock",

@@ -13,6 +13,10 @@ DEV_DIR      := .dev
 NODE_VOLUMES := -v $(CURDIR)/frontend:/app -v fin-dev-node-modules:/app/node_modules -w /app
 NODE_IMAGE   := $(shell sed -n 's/^FROM \(node:[^ ]*\).*/\1/p' frontend/Dockerfile)
 NODE_DEPS    := [ -x node_modules/.bin/vite ] || npm ci --no-audit --no-fund
+# 檢查設定用的映像與正式環境相同：版本只寫在 docker-compose.yml 與 caddy/Dockerfile
+PROM_IMAGE   := $(shell sed -n 's/^ *image: \(prom\/prometheus:[^ ]*\).*/\1/p' docker-compose.yml)
+AM_IMAGE     := $(shell sed -n 's/^ *image: \(prom\/alertmanager:[^ ]*\).*/\1/p' docker-compose.yml)
+CADDY_IMAGE  := $(shell sed -n 's/^FROM \(caddy:[0-9.]*-alpine\).*/\1/p' caddy/Dockerfile)
 VERSION      := $(shell cat version.txt 2>/dev/null || echo dev)
 GIT_SHA      := $(shell git rev-parse --short HEAD 2>/dev/null || echo local)
 
@@ -126,9 +130,9 @@ lint:
 	docker run --rm $(NODE_VOLUMES) $(NODE_IMAGE) sh -c "$(NODE_DEPS) && npm run lint"
 check-infra:   ## 用官方映像驗證 compose / Caddy / Prometheus / Alertmanager 設定
 	docker compose --profile monitoring config -q
-	docker run --rm -v $(CURDIR)/deploy/prometheus:/etc/prometheus --entrypoint promtool prom/prometheus:v2.55.1 check config /etc/prometheus/prometheus.yml
-	docker run --rm -v $(CURDIR)/deploy/prometheus:/etc/prometheus -w /etc/prometheus --entrypoint promtool prom/prometheus:v2.55.1 test rules alerts.test.yml
-	docker run --rm -v $(CURDIR)/deploy/alertmanager:/cfg --entrypoint amtool prom/alertmanager:v0.27.0 check-config /cfg/alertmanager.yml
-	docker run --rm -v $(CURDIR)/deploy/caddy:/cfg caddy:2.8.4-alpine caddy validate --config /cfg/Caddyfile --adapter caddyfile
+	docker run --rm -v $(CURDIR)/deploy/prometheus:/etc/prometheus --entrypoint promtool $(PROM_IMAGE) check config /etc/prometheus/prometheus.yml
+	docker run --rm -v $(CURDIR)/deploy/prometheus:/etc/prometheus -w /etc/prometheus --entrypoint promtool $(PROM_IMAGE) test rules alerts.test.yml
+	docker run --rm -v $(CURDIR)/deploy/alertmanager:/cfg --entrypoint amtool $(AM_IMAGE) check-config /cfg/alertmanager.yml
+	docker run --rm -v $(CURDIR)/deploy/caddy:/cfg $(CADDY_IMAGE) caddy validate --config /cfg/Caddyfile --adapter caddyfile
 version:       ## 顯示目前版本
 	@echo $(VERSION)+$(GIT_SHA)

@@ -150,6 +150,14 @@ def optimize(
     max_w = max(max_weight, 1 / n + 1e-6)  # 上限太小時無解，至少要能等權重
 
     rets = prices.pct_change().dropna()
+    # 價格完全不變的商品波動為 0，共變異數矩陣無法求解（夏普值也沒有意義）
+    if flat := [s for s in symbols if rets[s].std() < 1e-12]:
+        raise OptimizationError(
+            tr(
+                "{symbols} 在這段期間的價格沒有變動，無法估計風險，請移除後再計算",
+                symbols=", ".join(flat),
+            )
+        )
     mu = rets.mean().values * TRADING_DAYS
     cov = annual_covariance(prices)
 

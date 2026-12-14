@@ -38,7 +38,7 @@ x-build-args: &build-args
 services:
   caddy:
     # 官方 Caddy 加上 DuckDNS DNS 驗證模組（caddy/Dockerfile）；在部署的機器上建置（scripts/deploy.sh）
-    image: fin-analyzer-caddy:2.8.4-duckdns0.4.0
+    image: fin-analyzer-caddy:duckdns
     build: ./caddy
     restart: unless-stopped
     environment:

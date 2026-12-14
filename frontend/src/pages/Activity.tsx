@@ -38,14 +38,17 @@ export default function Activity() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let stale = false; // 篩選或頁數又改變後，忽略較晚回來的舊結果
     setError("");
     // 多拿一筆來判斷是否還有下一頁
     api.myActivity({ method: method || undefined, limit: PAGE + 1, offset: page * PAGE })
       .then((r) => {
+        if (stale) return;
         setHasNext(r.length > PAGE);
         setRows(r.slice(0, PAGE));
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => !stale && setError(e.message));
+    return () => { stale = true; };
   }, [method, page]);
 
   const pager = (

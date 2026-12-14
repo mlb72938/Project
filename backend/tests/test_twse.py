@@ -1,6 +1,8 @@
 """台股 ETF 官方資料（TWSE / TPEx）：解析、合併、寫入，以及在 ETF API 中的呈現。"""
 
-from datetime import date
+import copy
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -272,7 +274,6 @@ def test_clean_name():
 
 
 def test_refresh_fixes_names_and_records_flows(client, fake_twse, monkeypatch):
-    import copy
     from datetime import UTC, datetime
 
     from app.database import SessionLocal
@@ -333,6 +334,39 @@ def test_refresh_fixes_names_and_records_flows(client, fake_twse, monkeypatch):
     top = client.get("/api/etf/flows/top?side=redeem").json()
     assert top[0]["code"] == "00632R" and top[0]["lots_change"] == -3000
     assert client.get("/api/etf/flows/top?side=create").json()[0]["code"] == "0050"
+
+
+def test_yesterdays_flow_is_not_stored_as_todays(client, fake_twse):
+    """盤中 MIS 的日期已是今天，單位數與增減還是前一天的：先不記錄，收盤後再寫入"""
+    from app.database import SessionLocal
+    from app.models import DataQualityIssue, TwEtfFlow, TwEtfInfo
+
+    nav = copy.deepcopy(NAV)
+    row = nav["a1"][0]["msgArray"][0]
+    fake_twse["responses"][twse.URL_NAV] = nav
+    units, change = row["c"], 109_000_000
+    mon, tue = date(2026, 11, 23), date(2026, 11, 24)
+
+    def run(day: date, hour: int, **values):
+        row.update({"i": day.strftime("%Y%m%d"), **values})
+        at = datetime(day.year, day.month, day.day, hour, tzinfo=ZoneInfo("Asia/Taipei"))
+        twse.refresh(db, today=day, now=at)
+        return db.get(TwEtfFlow, ("0050", day)), db.get(TwEtfInfo, "0050")
+
+    with SessionLocal() as db:
+        flow, info = run(mon, 20, c=units, d=change)
+        assert flow.units_change == change
+        flow, info = run(tue, 12)  # 內容和週一完全相同
+        assert flow is None and info.units_change is None
+        assert db.query(DataQualityIssue).filter_by(rule="units_change_mismatch").count() == 0
+        # 盤中已經更新的照常記錄
+        flow, info = run(tue, 13, c=units + 2_000_000, d=2_000_000)
+        assert flow.units_change == info.units_change == 2_000_000
+
+    with SessionLocal() as db:
+        # 收盤後仍然相同：就是當天的正式資料
+        flow, _ = run(date(2026, 11, 25), 18)
+        assert flow.units_change == 2_000_000
 
 
 def test_due_after_close_checkpoints(anon):
