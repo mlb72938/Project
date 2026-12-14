@@ -212,16 +212,6 @@ export interface Expectations {
   data: Record<string, unknown>;
 }
 
-export interface CrawlRun {
-  id: number;
-  job: string;
-  status: string;
-  items: number;
-  error: string;
-  started_at: string;
-  finished_at: string | null;
-}
-
 const TOKEN_KEY = "fa_token";
 export const tokenStore = {
   get: () => {
@@ -745,7 +735,6 @@ export const api = {
   expectations: (symbol: string) =>
     request<Expectations>(`/api/market/expectations/${encodeURIComponent(symbol)}`),
   crawl: (symbol?: string) => request<{ status: string }>(`/api/market/crawl${qs({ symbol })}`, { method: "POST" }),
-  crawlRuns: () => request<CrawlRun[]>("/api/market/crawl-runs"),
   risk: (symbol: string, benchmark?: string) =>
     request<RiskResult>(
       `/api/analysis/${encodeURIComponent(symbol)}/risk` + (benchmark ? `?benchmark=${encodeURIComponent(benchmark)}` : ""),

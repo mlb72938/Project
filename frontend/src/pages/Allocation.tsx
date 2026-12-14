@@ -30,9 +30,9 @@ const PERIODS = [["1y", tk("1 年")], ["2y", tk("2 年")], ["3y", tk("3 年")], 
 type View = "strategies" | "weights" | "correlation" | "backtest";
 const VIEWS: Array<[View, string]> = [
   ["strategies", tk("策略比較")],
-  ["weights", tk("權重與調整")],
+  ["weights", tk("權重與建議")],
   ["correlation", tk("相關係數")],
-  ["backtest", tk("回測與診斷")],
+  ["backtest", tk("歷史回測")],
 ];
 const VIEW_KEYS = VIEWS.map(([k]) => k);
 
@@ -240,7 +240,7 @@ export default function Allocation() {
                   <span className="muted small-text">{t("也可以在「策略比較」點選卡片或圖上的圓點切換。")}</span>
                 </div>
                 {focused && weightRows && (
-                  <div className="grid2 wide-left">
+                  <div className="grid2 side-table">
                     <div>
                       <h2>{t("{name}：權重 vs 風險貢獻", { name: focused.name })}</h2>
                       <div className="chart">
@@ -288,6 +288,9 @@ export default function Allocation() {
                     </div>
                   </div>
                 )}
+
+                <h2>{t("投資組合診斷與建議")}</h2>
+                <ul className="signals stagger">{data.advice.map((a) => <li key={a}>{a}</li>)}</ul>
 
                 <h2>{t("各策略權重一覽")}</h2>
                 <div className="table-wrap">
@@ -342,13 +345,10 @@ export default function Allocation() {
                   </ResponsiveContainer>
                 </div>
                 <p className="muted small-text">{t("回測使用與最佳化相同的歷史資料（樣本內），結果必然偏樂觀，不代表未來績效。")}</p>
-
-                <h2>{t("投資組合診斷與建議")}</h2>
-                <ul className="signals stagger">{data.advice.map((a) => <li key={a}>{a}</li>)}</ul>
-                <p className="disclaimer">{t("以上配置由數學最佳化自動產生，僅供學習參考，不構成任何投資建議。")}</p>
               </>
             )}
           </div>
+          <p className="disclaimer">{t("以上配置由數學最佳化自動產生，僅供學習參考，不構成任何投資建議。")}</p>
         </div>
       )}
     </section>

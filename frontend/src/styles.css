@@ -48,9 +48,19 @@ input.small { width: 160px; }
 .chart { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: .75rem .5rem; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
 .grid2.wide-left { grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); }
-@media (max-width: 800px) { .grid2.wide-left { grid-template-columns: 1fr; } }
+/* 最多兩欄：欄位較多的表格放三欄會被切掉 */
+.grid2.half { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+/* 右側是表格時要留足寬度，最後一欄才不會被切掉 */
+.grid2.side-table { grid-template-columns: minmax(0, 3fr) minmax(390px, 2fr); }
+@media (max-width: 900px) { .grid2.side-table { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 800px) { .grid2.wide-left { grid-template-columns: minmax(0, 1fr); } }
 
 .table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+/* 市場總覽的指標表：依表格本身的寬度收起次要欄位 */
+.indicators { container-type: inline-size; }
+.indicators th, .indicators td { padding-left: .5rem; padding-right: .5rem; }
+@container (max-width: 560px) { .indicators .c-ytd { display: none; } }
+@container (max-width: 440px) { .indicators .c-spark { display: none; } .indicators td:first-child { white-space: normal; } }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: .55rem .75rem; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
 th { color: var(--muted); font-weight: 500; font-size: 12px; }
@@ -124,7 +134,7 @@ h2 small { font-weight: 400; font-size: 12px; }
 .fade-in { animation: fadeIn var(--dur) ease backwards; }
 .pop-in { animation: popIn var(--dur) var(--ease-out) backwards; }
 .tab-panel { animation: fadeSlideUp var(--dur) var(--ease-out) backwards; margin-top: 1rem; }
-/* 分頁裡的次層切換（如綜合評價的「評分總覽／操作建議／情境與走勢」） */
+/* 分頁裡的次層切換（第一層分頁是主題，這裡切換同一主題的不同資料） */
 .sub-nav-row { display: flex; margin: 1rem 0; }
 .sub-nav button { white-space: nowrap; }
 @media (max-width: 600px) { .sub-nav button { padding: .45rem .6rem; font-size: 14px; } }

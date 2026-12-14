@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth";
 import Icon from "./components/Icon";
-import { TopProgress } from "./components/motion";
+import { MovedTabs, TopProgress } from "./components/motion";
 import UpdateBanner from "./components/UpdateBanner";
 import Login from "./pages/Login";
 import { useTheme } from "./theme";
@@ -20,6 +20,10 @@ const Portfolio = lazy(() => import("./pages/Portfolio"));
 const Settings = lazy(() => import("./pages/Settings"));
 const System = lazy(() => import("./pages/System"));
 const Watchlist = lazy(() => import("./pages/Watchlist"));
+
+// 2026-12 分頁重新分組前的網址
+const MOVED_MARKET = { rates: "tab=us", sectors: "tab=us&view=sectors", dividends: "tab=tw&view=dividends" };
+const MOVED_ETF = { performance: "" };
 
 const NAV: Array<{ label: string; items: Array<[string, string, string, boolean?]> }> = [
   { label: tk("市場"), items: [["/market", tk("市場概況"), "market"], ["/", tk("觀察清單"), "star", true], ["/compare", tk("比較分析"), "compare"], ["/etf", tk("ETF 比較"), "layers"]] },
@@ -93,10 +97,10 @@ export default function App() {
           <Suspense fallback={<div className="page-loading" role="status" aria-label={t("載入中")}><div className="spinner" /></div>}>
           <Routes location={location}>
             <Route path="/" element={<Watchlist />} />
-            <Route path="/market" element={<Market />} />
+            <Route path="/market" element={<MovedTabs moved={MOVED_MARKET}><Market /></MovedTabs>} />
             <Route path="/symbol/:symbol" element={<AssetDetail />} />
             <Route path="/compare" element={<Compare />} />
-            <Route path="/etf" element={<Etf />} />
+            <Route path="/etf" element={<MovedTabs moved={MOVED_ETF}><Etf /></MovedTabs>} />
             <Route path="/portfolio" element={<Portfolio />} />
             <Route path="/allocation" element={<Allocation />} />
             <Route path="/activity" element={<Activity />} />
