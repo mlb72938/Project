@@ -6,6 +6,33 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.12.0](https://github.com/mlb72938/Project/compare/v1.11.0...v1.12.0) (2026-12-15)
+
+這一版讓每日資料庫備份可以另外加密保存到 GitHub 私人倉庫，VM 整台壞掉時也能抓回來還原。
+
+- **資料庫備份可另存到 GitHub 私人倉庫（選用）**：設定後每天自動上傳，只保留最近 7 份。
+  - 上傳前用你設定的密碼加密（AES-256），沒有密碼的人看不到內容；也會先解密比對一次，確認檔案能用。
+  - 只能用私人倉庫，設定時會檢查。上傳用的金鑰只能存取這一個倉庫。
+  - 需要時執行 `make fetch-backup` 下載並解密，再用 `make restore` 還原；在新機器上也可以這樣做。
+  - GitHub 上的備份超過 30 小時沒有更新時，會發出告警。
+- **新增 CLAUDE.md**：給 Claude Code 的專案說明，包括安全規則、常用指令與慣例。不影響任何功能。
+
+**升級注意**：沒有資料庫遷移，也不需要修改 `.env`。
+
+- GitHub 備份預設不啟用。要啟用時，先建立私人倉庫，再在部署目錄執行 `make setup-github-backup`，並輸入加密密碼（至少 16 個字元）。步驟見 README 的「資料庫備份與還原」。
+- **加密密碼請另外保存在 VM 以外的地方**，例如密碼管理器。密碼遺失後備份無法解開，系統也無法找回。
+- 告警規則增加 1 條，共 14 條。
+
+
+### 新功能
+
+* optional encrypted database backups on a private GitHub repository ([#101](https://github.com/mlb72938/Project/issues/101)) ([c29041e](https://github.com/mlb72938/Project/commit/c29041ea36d54d5e3dd437555211267ed35cca29))
+
+
+### 文件
+
+* add CLAUDE.md with safety rules, commands and conventions ([#103](https://github.com/mlb72938/Project/issues/103)) ([303231b](https://github.com/mlb72938/Project/commit/303231bc55d47fb5b091005013f1628897c86634))
+
 ## [1.11.0](https://github.com/mlb72938/Project/compare/v1.10.1...v1.11.0) (2026-12-14)
 
 這一版讓同一個市場的商品改用每日報酬計算相關性，並升級 HTTPS 伺服器與監控元件。
