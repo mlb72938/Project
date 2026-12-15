@@ -6,6 +6,18 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.12.0](https://github.com/mlb72938/Project/compare/v1.11.0...v1.12.0) (2026-12-15)
+
+
+### 新功能
+
+* optional encrypted database backups on a private GitHub repository ([#101](https://github.com/mlb72938/Project/issues/101)) ([c29041e](https://github.com/mlb72938/Project/commit/c29041ea36d54d5e3dd437555211267ed35cca29))
+
+
+### 文件
+
+* add CLAUDE.md with safety rules, commands and conventions ([#103](https://github.com/mlb72938/Project/issues/103)) ([303231b](https://github.com/mlb72938/Project/commit/303231bc55d47fb5b091005013f1628897c86634))
+
 ## [1.11.0](https://github.com/mlb72938/Project/compare/v1.10.1...v1.11.0) (2026-12-14)
 
 這一版讓同一個市場的商品改用每日報酬計算相關性，並升級 HTTPS 伺服器與監控元件。
