@@ -6,6 +6,31 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.12.1](https://github.com/mlb72938/Project/compare/v1.12.0...v1.12.1) (2026-12-29)
+
+這一版把前後端的相依套件更新到最新版，介面與功能沒有變化。
+
+- **相依套件更新**：
+  - 後端：fastapi 0.170、uvicorn 0.58、numpy 2.6、psycopg 3.3.11、yfinance 1.9、prometheus-client 0.27，以及其他間接相依的套件。
+  - 前端：vite 8.4.6、TypeScript 7.1、react-router-dom 7.18.8。
+  - 換成 yfinance 1.9 之後，行情與市場概況照常更新。
+- **修正會過期的測試**：一個爬蟲測試把新聞日期寫死，超過 30 天的保留期限後就失敗，讓所有套件更新的 PR 都卡住。已改成相對日期，只影響開發流程。
+
+**升級注意**：沒有資料庫遷移，也不需要修改 `.env`。後端與前端映像會重新建置，部署方式不變。
+
+
+### 建置
+
+* **deps-dev:** Bump @types/react from 19.3.3 to 19.3.4 in /frontend ([#106](https://github.com/mlb72938/Project/issues/106)) ([aebab90](https://github.com/mlb72938/Project/commit/aebab9043ddc25fc64010d482bd3f090a68f3bbb))
+* **deps-dev:** Bump ruff from 0.17.7 to 0.17.8 in /backend ([#113](https://github.com/mlb72938/Project/issues/113)) ([4c14a86](https://github.com/mlb72938/Project/commit/4c14a861465ae30d0b1fbdfba867d9bd0df6b49c))
+* **deps-dev:** Bump typescript from 7.0.2 to 7.1.2 in /frontend ([#109](https://github.com/mlb72938/Project/issues/109)) ([45772a9](https://github.com/mlb72938/Project/commit/45772a9ac3bef8b875ec54815ffcfe1b95ca6640))
+* **deps-dev:** Bump vite from 8.4.2 to 8.4.6 in /frontend ([#107](https://github.com/mlb72938/Project/issues/107)) ([763395b](https://github.com/mlb72938/Project/commit/763395b014869dc065a5a5291c6b97b36d75468e))
+* **deps:** Bump fastapi from 0.167.0 to 0.168.5 in /backend ([#112](https://github.com/mlb72938/Project/issues/112)) ([e8d9db5](https://github.com/mlb72938/Project/commit/e8d9db560f82a827d90b5a100722c6c74f819280))
+* **deps:** Bump prometheus-client from 0.26.0 to 0.27.0 in /backend ([#110](https://github.com/mlb72938/Project/issues/110)) ([127309c](https://github.com/mlb72938/Project/commit/127309c4a88994a38e9af910fcfc49be780b5534))
+* **deps:** Bump react-router-dom from 7.18.7 to 7.18.8 in /frontend ([#111](https://github.com/mlb72938/Project/issues/111)) ([acd2947](https://github.com/mlb72938/Project/commit/acd2947e3aec8671d2218323c7aa4231a2490234))
+* **deps:** Bump yfinance from 1.8.0 to 1.9.0 in /backend ([#108](https://github.com/mlb72938/Project/issues/108)) ([b276af5](https://github.com/mlb72938/Project/commit/b276af568500c3e09ec0a57ef684cb7a4c0cea4f))
+* **deps:** update all locked backend packages and the Vite React plugin ([#116](https://github.com/mlb72938/Project/issues/116)) ([fcf49fa](https://github.com/mlb72938/Project/commit/fcf49facafac275fa6e6e507bb6bbf22ddb9b7fa))
+
 ## [1.12.0](https://github.com/mlb72938/Project/compare/v1.11.0...v1.12.0) (2026-12-15)
 
 這一版讓每日資料庫備份可以另外加密保存到 GitHub 私人倉庫，VM 整台壞掉時也能抓回來還原。
