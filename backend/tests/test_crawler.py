@@ -8,12 +8,16 @@ from sqlalchemy import select
 from app.crawler import feeds, jobs, sentiment
 from app.database import SessionLocal
 
-RSS = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>Feed</title>
+# 發布時間要在保留期間（news_retention_days）內，否則爬蟲不存；寫死日期會隨時間過期而失敗
+PUBLISHED = (datetime.now(UTC) - timedelta(days=1)).replace(
+    hour=8, minute=0, second=0, microsecond=0
+)
+RSS = f"""<?xml version="1.0"?><rss version="2.0"><channel><title>Feed</title>
 <item><title>Chip stocks surge to record high - Reuters</title><link>https://ex.com/a</link>
 <source url="https://reuters.com">Reuters</source>
-<pubDate>Tue, 17 Nov 2026 08:00:00 GMT</pubDate></item>
+<pubDate>{format_datetime(PUBLISHED, usegmt=True)}</pubDate></item>
 <item><title>Bank shares plunge on recession fear</title><link>https://ex.com/b</link></item>
-</channel></rss>"""
+</channel></rss>""".encode()
 
 
 class FakeResp:
@@ -47,7 +51,7 @@ def test_fetch_feed_parses_and_strips_source(fake_rss):
     items = feeds.fetch_feed("https://example.com/rss")
     assert items[0]["title"] == "Chip stocks surge to record high"
     assert items[0]["source"] == "Reuters"
-    assert items[0]["published_at"] == datetime(2026, 11, 17, 8, tzinfo=UTC)
+    assert items[0]["published_at"] == PUBLISHED
     assert items[1]["source"] == "Feed"
 
 
