@@ -266,6 +266,46 @@ def test_old_news_is_not_kept(anon):
         assert [n.title for n in db.scalars(select(NewsArticle))] == ["新"]
 
 
+def test_old_crawl_runs_are_purged(anon):
+    """超過保留天數的執行紀錄清除，但每個工作最後一筆與最後一次成功的紀錄保留，
+    排程與「多久沒成功」的判斷不變"""
+    from datetime import timedelta
+
+    from app.models import CrawlRun
+
+    now = datetime.now(UTC)
+    rows = [
+        ("tw_chips", "success", 40),  # 刪：之後還有成功
+        ("tw_chips", "failed", 35),  # 刪
+        ("tw_chips", "success", 10),  # 保留期限內
+        ("rating_calibration", "success", 50),  # 最後一次成功：保留
+        ("rating_calibration", "failed", 45),  # 刪
+        ("rating_calibration", "failed", 31),  # 最後一筆：保留
+        ("symbol_news:AAPL", "success", 60),  # 唯一一筆：保留
+        ("market_news", "failed", 1),
+    ]
+    with SessionLocal() as db:
+        for job, status, days in rows:
+            t = now - timedelta(days=days)
+            db.add(CrawlRun(job=job, status=status, started_at=t, finished_at=t))
+            db.commit()
+        assert not jobs.due(db, "tw_chips", 24 * 14)
+        assert jobs.purge_old_runs(db) == 3
+        left = {
+            (r.job, r.status, round((now - jobs._utc(r.started_at)).days))
+            for r in db.scalars(select(CrawlRun))
+        }
+        assert left == {
+            ("tw_chips", "success", 10),
+            ("rating_calibration", "success", 50),
+            ("rating_calibration", "failed", 31),
+            ("symbol_news:AAPL", "success", 60),
+            ("market_news", "failed", 1),
+        }
+        assert not jobs.due(db, "tw_chips", 24 * 14)  # 最後一次成功還在，不會被當成從沒跑過
+        assert jobs.purge_old_runs(db) == 0
+
+
 def test_tw_symbol_news_uses_chinese_name(anon, monkeypatch):
     """台股個股以證交所中文簡稱搜尋（yfinance 的英文法定名稱搜中文新聞會混入不相關結果）"""
     from app.models import TwSecurity

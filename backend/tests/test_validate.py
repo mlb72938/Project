@@ -121,6 +121,34 @@ def test_rating_rules():
     }
 
 
+def test_rating_api_records_invalid_scores(client, monkeypatch):
+    """評分 API 會驗證結果：正常不留紀錄；算錯時記為 error，觸發 DataQualityErrors 告警"""
+    from sqlalchemy import select
+
+    from app.models import DataQualityIssue
+    from app.services import rating
+
+    def rating_issues():
+        with SessionLocal() as db:
+            return [
+                (r.rule, r.severity, r.subject)
+                for r in db.scalars(
+                    select(DataQualityIssue).where(DataQualityIssue.dataset == "rating")
+                )
+            ]
+
+    client.post("/api/assets", json={"symbol": "AAPL"})
+    assert client.get("/api/analysis/AAPL/rating").status_code == 200
+    assert rating_issues() == []
+
+    build = rating.build_rating
+    monkeypatch.setattr(
+        rating, "build_rating", lambda *a, **kw: {**build(*a, **kw), "score": 120.0}
+    )
+    assert client.get("/api/analysis/AAPL/rating").status_code == 200  # 畫面照常顯示
+    assert rating_issues() == [("score_range", "error", "AAPL")]
+
+
 def test_issues_reach_metrics_and_status(client):
     with SessionLocal() as db:
         validate.record(

@@ -6,7 +6,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.crawler import market
+from app.crawler import market, validate
 from app.database import get_db
 from app.i18n import tk, tr
 from app.models import NewsArticle, User
@@ -109,6 +109,24 @@ def risk_by_horizon(
     )
 
 
+def _check_rating(db: Session, symbol: str, result: dict) -> None:
+    """分數超出 0～100 或權重合計不為 1 代表計算有錯：
+    記入資料品質紀錄，觸發 DataQualityErrors 告警。
+
+    畫面照常顯示：這類錯誤來自程式，擋下評分不會讓結果變對，記錄下來才會被發現並修正。
+    """
+    issues = validate.check_rating(symbol, result)
+    if not issues:
+        return
+    logger.error("評分 %s 驗證失敗：%s", symbol, "；".join(i.message for i in issues))
+    try:
+        validate.record(db, issues)
+        db.commit()
+    except Exception:  # 紀錄寫不進去也不影響回應
+        db.rollback()
+        logger.exception("評分 %s 的驗證結果寫入失敗", symbol)
+
+
 @router.get("/{symbol}/rating", response_model=RatingOut)
 def overall_rating(
     symbol: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
@@ -175,4 +193,5 @@ def overall_rating(
         chips=chips_f,
         calibration=calibration.summary(db),
     )
+    _check_rating(db, asset.symbol, result)
     return RatingOut(symbol=asset.symbol, benchmark=bench_sym, **result)

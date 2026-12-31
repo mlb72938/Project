@@ -386,6 +386,29 @@ def purge_old_news(db: Session) -> int:
     return res.rowcount or 0
 
 
+RUN_RETENTION_DAYS = 30
+
+
+def purge_old_runs(db: Session, now: datetime | None = None) -> int:
+    """清除超過保留天數的爬蟲執行紀錄。
+
+    每個工作最後一筆與最後一次成功的紀錄一律保留：排程（due）、系統狀態頁與
+    「多久沒成功」指標都靠它們，每週的評分回測和停用很久的工作也不會因此被當成從沒跑過。
+    """
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=RUN_RETENTION_DAYS)
+    last = select(func.max(CrawlRun.id)).group_by(CrawlRun.job)
+    last_ok = (
+        select(func.max(CrawlRun.id)).where(CrawlRun.status == "success").group_by(CrawlRun.job)
+    )
+    res = db.execute(
+        delete(CrawlRun).where(
+            CrawlRun.started_at < cutoff, CrawlRun.id.not_in(last), CrawlRun.id.not_in(last_ok)
+        )
+    )
+    db.commit()
+    return res.rowcount or 0
+
+
 def watched_assets(db: Session) -> list[Asset]:
     """所有使用者觀察清單中的商品（去重）"""
     return list(
@@ -569,10 +592,11 @@ def run_all(db: Session) -> list[CrawlRun]:
         for asset in symbol_news_due(db, watched_assets(db)):
             clean_name = asset.name.replace("(Demo)", "").strip()
             runs.append(crawl_symbol_news(db, asset.symbol, clean_name))
-    purged = purge_old_news(db)
+    purged, purged_runs = purge_old_news(db), purge_old_runs(db)
     logger.info(
-        "爬蟲完成：%s；清除舊新聞 %d 筆",
+        "爬蟲完成：%s；清除舊新聞 %d 筆、舊執行紀錄 %d 筆",
         ", ".join(f"{r.job}={r.status}({r.items})" for r in runs),
         purged,
+        purged_runs,
     )
     return runs
