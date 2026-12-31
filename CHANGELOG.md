@@ -6,6 +6,13 @@
 - 說明下方的分類條列取自 commit 訊息，請勿手動修改。
 - 背後的設計決策與事故經過見 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
+## [1.12.2](https://github.com/mlb72938/Project/compare/v1.12.1...v1.12.2) (2026-12-31)
+
+
+### 錯誤修正
+
+* validate ratings in the API and purge old crawl runs ([#117](https://github.com/mlb72938/Project/issues/117)) ([736b53c](https://github.com/mlb72938/Project/commit/736b53c2d97a7c477ba9ba844000d3578e1a7095))
+
 ## [1.12.1](https://github.com/mlb72938/Project/compare/v1.12.0...v1.12.1) (2026-12-29)
 
 這一版把前後端的相依套件更新到最新版，介面與功能沒有變化。
